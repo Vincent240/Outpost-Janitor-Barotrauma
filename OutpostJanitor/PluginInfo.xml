@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The janitor's AI runs wherever the game simulates the bots: on the client in single player,
+  and on the server in multiplayer. Both assemblies work on Windows, Linux and macOS.
+-->
+<PluginInfo>
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Client/OutpostJanitorClient.dll" Targets="Client" Platforms="Any" />
+  <MainAssemblyInfo AssemblyPath="%ModDir%/bin/Server/OutpostJanitorServer.dll" Targets="Server" Platforms="Any" />
+</PluginInfo>

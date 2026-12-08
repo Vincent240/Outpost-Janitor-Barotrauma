@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Items>
+  <!--
+    Pesticide Can: a one-handed aerosol can that only kills outpost pests (creatures tagged "outpostpest", i.e. Home & Harbor's
+    scurrywags, with the scurrywag species as a fallback). Walls and items are unaffected; people caught in the spray get a
+    little psychosis while the mod setting for it is on (see PesticideMist below). It also burns scurrywag nests out of
+    infested vents (and hurts ballast flora), like a welding tool does.
+    A full can sprays for about 25 seconds; an empty can is refilled at a fabricator with chlorine.
+
+    The aliases turn the Pesticide Sprayer and Pesticide Canister from mod version 1.1 into cans when an old save is loaded.
+  -->
+  <Item identifier="pesticidecan" aliases="pesticidesprayer,pesticidecanister" category="Equipment" tags="smallitem,tool,pesticidecan"
+        scale="0.5" impactsoundtag="impact_metal_light" isshootable="true" requireaimtouse="true">
+    <InventoryIcon texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" depth="0.55" origin="0.5,0.5" />
+    <Body width="44" height="118" density="12" />
+
+    <!-- A new can. -->
+    <Fabricate suitablefabricators="fabricator" requiredtime="15">
+      <RequiredItem identifier="aluminium" />
+      <RequiredItem identifier="chlorine" />
+    </Fabricate>
+    <!-- Refill: an empty or partly used can (90% or less) plus chlorine gives a full can. -->
+    <Fabricate suitablefabricators="fabricator" requiredtime="8" displayname="pesticidecanrefill">
+      <RequiredItem identifier="pesticidecan" mincondition="0" maxcondition="0.9" usecondition="false" />
+      <RequiredItem identifier="chlorine" />
+    </Fabricate>
+    <Deconstruct time="5">
+      <Item identifier="aluminium" />
+    </Deconstruct>
+
+    <Holdable slots="Any,RightHand,LeftHand" controlpose="true" holdpos="25,-20" aimpos="45,5" handle1="0,-21"
+              holdangle="0" aimangle="0" msg="ItemMsgPickUpSelect" />
+
+    <!--
+      firedamage is what clears infested vents: the vent loses firedamage x 0.01 infestation per second while sprayed,
+      so a fully developed nest takes about 5 seconds (a fifth of a can). hititems lets the spray reach the vent; items
+      that aren't vents are unaffected, since the can has no effects for them.
+    -->
+    <RepairTool UsableIn="Both" range="380" spread="6" unskilledspread="6" barrelpos="11,25"
+                structurefixamount="0" levelwallfixamount="0" firedamage="20" extinguishamount="0"
+                repairmultiple="true" repairmultiplewalls="false" hititems="true" targetforce="0">
+      <!-- Same particle and spray speed as the fire extinguisher, tinted green and a little thinner. -->
+      <ParticleEmitter particle="extinguisher" velocitymin="1000" velocitymax="1650" particlespersecond="80" colormultiplier="170,255,130,255" />
+      <Sound file="%ModDir%/Content/Sounds/PesticideSpray.ogg" type="OnUse" range="600" volume="0.5" loop="true" />
+
+      <!-- Whatever the spray hits: kills a pest in well under a second (scaled to the pest's health, so bigger pests take as long). -->
+      <StatusEffect type="OnUse" target="UseTarget" multiplyafflictionsbymaxvitality="true" conditionalcomparison="Or">
+        <Conditional HasTag="outpostpest" />
+        <Conditional SpeciesName="scurrywag" />
+        <Affliction identifier="burn" strength="150" />
+      </StatusEffect>
+      <!--
+        A cloud of mist right at the nozzle, for scurrywags scuttling around the user's feet. This one filters by species with
+        "targets" rather than with conditionals: conditionals pass if ANY nearby character matches, which would burn bystanders too.
+      -->
+      <StatusEffect type="OnUse" target="NearbyCharacters" targets="scurrywag" range="110" multiplyafflictionsbymaxvitality="true">
+        <Affliction identifier="burn" strength="80" />
+      </StatusEffect>
+      <!-- The can empties as it sprays: about 25 seconds from full. An empty can (condition 0) can't be used until it's refilled. -->
+      <StatusEffect type="OnUse" target="This" Condition="-4.0" />
+    </RepairTool>
+
+    <!--
+      Side effect: people caught in the spray get a little psychosis (StrengthPerSecond while sprayed, never pushed above
+      MaxStrength out of 100). Only while the mod setting "Pesticide spray gives people mild psychosis" is on.
+    -->
+    <PesticideMist Affliction="psychosis" StrengthPerSecond="2" MaxStrength="25" Width="40" />
+  </Item>
+</Items>

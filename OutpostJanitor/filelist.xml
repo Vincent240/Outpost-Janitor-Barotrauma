@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentPackage name="Outpost Janitor" modversion="1.5.0" corepackage="false" gameversion="1.15.34.1">
+  <!-- Needs the Home & Harbor expansion (workstations, dwellers, infested vents), loaded before this mod. -->
+  <Dependency identifier="homeandharbor" SteamAppIds="3714450" order="Below" />
+  <PluginInfo file="%ModDir%/PluginInfo.xml" />
+  <Item file="%ModDir%/Content/Items/JanitorStation.xml" />
+  <Item file="%ModDir%/Content/Items/PesticideItems.xml" />
+  <Orders file="%ModDir%/Content/Orders/JanitorOrders.xml" />
+  <Text file="%ModDir%/Content/Texts/English/JanitorEnglish.xml" />
+</ContentPackage>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<infotexts language="English" nowhitespace="false" translatedname="English">
+  <entityname.janitorstation>Janitor's Station</entityname.janitorstation>
+  <entitydescription.janitorstation>A supply locker and work post for the outpost's janitor. The dweller assigned here sprays scurrywags and their nests with pesticide, hauls off the bodies, sprays grime off the walls and puts loose items away, and keeps the outpost clean while you're away. Makes 0.2-0.5 pesticide cans per work shift while manned, and a clean outpost now and then cheers the dwellers up.</entitydescription.janitorstation>
+  <entityname.pesticidecan>Pesticide Can</entityname.pesticidecan>
+  <entitydescription.pesticidecan>An aerosol can of industrial-grade pest killer. Lethal to scurrywags and burns their nests out of infested vents. Try not to breathe it in: people caught in the spray may start seeing things. About 25 seconds of spraying; refill empty cans at a fabricator with chlorine.</entitydescription.pesticidecan>
+  <DisplayName.pesticidecanrefill>[itemname] (refill)</DisplayName.pesticidecanrefill>
+  <janitor.jobtitle>Janitor</janitor.jobtitle>
+  <janitor.economylog.happiness>The janitor's spotless outpost cheered the dwellers up: [change] [resourcetype]</janitor.economylog.happiness>
+  <ordername.janitorduties>Janitor Duties</ordername.janitorduties>
+
+  <janitor.setting.disposehumancorpses>Janitors dispose of dead hostile humans (pirates, raiders)</janitor.setting.disposehumancorpses>
+  <janitor.setting.disposepetcorpses>Janitors dispose of dead pets</janitor.setting.disposepetcorpses>
+  <janitor.setting.usedeconstructors>Janitors feed small bodies into the outpost's deconstructor when it has room</janitor.setting.usedeconstructors>
+  <janitor.setting.chatter>Janitors comment on their work</janitor.setting.chatter>
+  <janitor.setting.pesticidepsychosis>Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)</janitor.setting.pesticidepsychosis>
+  <janitor.setting.runbetweenjobs>Janitors run to their jobs (they always walk when idle)</janitor.setting.runbetweenjobs>
+
+  <janitor.dialog.pests>Scurrywags! Hold still, you little pests...</janitor.dialog.pests>
+  <janitor.dialog.pestkilled>Got one.</janitor.dialog.pestkilled>
+  <janitor.dialog.nopesticide>Scurrywags, and I'm out of pesticide. Someone refill my cans!</janitor.dialog.nopesticide>
+  <janitor.dialog.noliquid>My sprayer's empty, and there's no ethanol to refill it with.</janitor.dialog.noliquid>
+  <janitor.dialog.trash>Empties go in the bin, not on the floor.</janitor.dialog.trash>
+  <janitor.dialog.nosprayer>I can't scrub these walls without a sprayer and some ethanol.</janitor.dialog.nosprayer>
+  <janitor.dialog.nowelder>Something's nesting in the vents, and I've got no pesticide or welder to get rid of it.</janitor.dialog.nowelder>
+  <janitor.dialog.ventcleared>That's the last of the nest in this vent.</janitor.dialog.ventcleared>
+  <janitor.dialog.haulingbody>Another one for the chute.</janitor.dialog.haulingbody>
+  <janitor.dialog.deconstructbody>Into the deconstructor. At least we'll get something out of it.</janitor.dialog.deconstructbody>
+  <janitor.dialog.roomclean>There. Spotless.</janitor.dialog.roomclean>
+</infotexts>

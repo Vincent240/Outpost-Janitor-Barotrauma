@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Items>
+  <!--
+    Janitor's Station: a Home & Harbor workstation. Bought from the device catalog (the mod adds it to the same
+    catalog category as the DLC's own workstations) and placed in an owned outpost. Assign a dweller to it in the
+    dweller management screen and they become the outpost's janitor.
+  -->
+  <Item identifier="janitorstation" category="Machine" tags="janitorstation,workstation,furniture" scale="0.5" linkable="false">
+    <Sprite texture="%ModDir%/Content/Items/JanitorStation.png" sourcerect="0,0,256,320" depth="0.84" origin="0.5,0.5" />
+
+    <!-- The DLC's workstation logic: who's assigned, their title, and the order they get. -->
+    <WorkstationComponent
+      JobTitle="janitor.jobtitle"
+      OrdersToAssign="janitorduties"
+      ObjectivePriority="10"
+      MaxAssignedNPCs="1"
+      MenuOrder="0"
+      IndicatorColor="214,178,52,255" />
+
+    <!--
+      How the janitor works. Identifiers can also be tags; separate several with commas.
+      While away: a manned station cleans the whole outpost (CleansWhileAway), and each work shift has a HappinessChance of
+      raising the dwellers' happiness by HappinessBonus for HappinessDuration shifts.
+      ResourceCategory: the resource the station is listed under in the outpost's Resources tab (identifier or in-game name).
+    -->
+    <JanitorStation
+      SprayerItems="sprayer"
+      CleaningLiquids="ethanol"
+      VentTools="pesticidecan,weldingequipment"
+      PesticideSprayers="pesticidecan"
+      CleanRadius="500"
+      CleanRate="0.25"
+      TrashContainers="trashcan,trashbin,garbagecan,garbagebin,wastebin,dustbin,rubbishbin"
+      ProducedItem="pesticidecan"
+      ProducedPerShiftMin="0.2"
+      ProducedPerShiftMax="0.5"
+      MaxBankedItems="10"
+      MinRoomDirtiness="0.03"
+      MinSectionGrime="0.02"
+      CorpseGracePeriod="30"
+      MaxDragTime="120"
+      CleansWhileAway="true"
+      HappinessChance="0.05"
+      HappinessBonus="2"
+      HappinessDuration="10"
+      ResourceCategory="basicsupplies">
+      <!-- Price and placement rules in the device catalog (any CatalogItem attribute works here, e.g. maxPerModule). -->
+      <DeviceCatalogEntry cost="50" attachesToFloor="true" maxPerOutpost="3">
+        <ResourceCost item="steel" amount="2" />
+        <ResourceCost item="plastic" amount="1" />
+      </DeviceCatalogEntry>
+    </JanitorStation>
+
+    <!--
+      The supply locker: 3 slots wide, 2 tall, in a framed panel like a storage container. The janitor grabs tools from here
+      first, and the station's shift production (pesticide cans) is delivered here. Comes stocked the first time it's placed.
+      (Stations placed before pesticide existed, or without a sprayer, get the missing ones the first time a janitor works there.)
+    -->
+    <ItemContainer capacity="6" slotsperrow="3" canbeselected="true" hideitems="true" msg="ItemMsgInteractSelect"
+      SpawnWithId="sprayer,ethanol,ethanol,pesticidecan,pesticidecan" SpawnWithIdOnce="true">
+      <GuiFrame relativesize="0.2,0.25" anchor="Center" minsize="300,240" maxsize="460,360" style="ItemUI" />
+      <Containable items="sprayer,ethanol,pesticidecan,weldingequipment,weldingfuel" />
+    </ItemContainer>
+  </Item>
+</Items>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../OutpostJanitor.props" />
+  <!--
+    One client assembly serves Windows, Linux and macOS: the plugin only touches the game's own assemblies
+    and XNATypes (where Vector2/Color live on every platform), never the platform-specific MonoGame build.
+  -->
+  <PropertyGroup>
+    <AssemblyName>OutpostJanitorClient</AssemblyName>
+    <DefineConstants>$(DefineConstants);CLIENT</DefineConstants>
+    <OutputPath>../../bin/Client/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Barotrauma"><HintPath>$(GameDir)/Barotrauma.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

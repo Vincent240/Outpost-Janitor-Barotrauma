@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../OutpostJanitor.props" />
+  <PropertyGroup>
+    <AssemblyName>OutpostJanitorServer</AssemblyName>
+    <DefineConstants>$(DefineConstants);SERVER</DefineConstants>
+    <OutputPath>../../bin/Server/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DedicatedServer"><HintPath>$(GameDir)/DedicatedServer.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

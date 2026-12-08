@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Orders>
+  <!-- Given by the Janitor's Station to its assigned dweller. Hidden: it can't be given from the command menu. -->
+  <Order identifier="janitorduties" hidden="true" />
+</Orders>

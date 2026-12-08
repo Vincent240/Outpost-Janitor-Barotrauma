@@ -1,0 +1,7 @@
+# build intermediates (the built plugin DLLs in OutpostJanitor/bin are part of the mod and stay tracked)
+obj/
+tools/refdump/bin/
+*.zip
+.vs/
+.idea/
+*.user

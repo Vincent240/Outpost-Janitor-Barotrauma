@@ -1,0 +1,47 @@
+<Project>
+  <!--
+    Shared build settings for the Outpost Janitor plugin.
+
+    Build against your own game install:
+      dotnet build Client/OutpostJanitorClient.csproj -c Release -p:GameDir="C:\Program Files (x86)\Steam\steamapps\common\Barotrauma"
+      dotnet build Server/OutpostJanitorServer.csproj -c Release -p:GameDir="..."
+    The DLLs land in ../bin/, which is where PluginInfo.xml expects them.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>OutpostJanitor</RootNamespace>
+    <Version>1.5.0</Version>
+    <Authors>Outpost Janitor</Authors>
+    <Product>Outpost Janitor</Product>
+    <GameVersion>1.15.34.1</GameVersion>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Barotrauma</GameDir>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- The game reads these to identify the plugin (see PluginLoader.GetMetadata). -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>GameVersion</_Parameter1>
+      <_Parameter2>$(GameVersion)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/**/*.cs" />
+  </ItemGroup>
+
+  <!-- Game assemblies: referenced, never copied into the mod. -->
+  <ItemGroup>
+    <Reference Include="BarotraumaCore"><HintPath>$(GameDir)/BarotraumaCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Farseer.NetStandard"><HintPath>$(GameDir)/Farseer.NetStandard.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="XNATypes"><HintPath>$(GameDir)/XNATypes.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Lidgren.NetStandard"><HintPath>$(GameDir)/Lidgren.NetStandard.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
