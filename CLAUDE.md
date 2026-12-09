@@ -12,7 +12,8 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 
 - `OutpostJanitor/`: the mod folder (what goes into `LocalMods` / the Workshop). Keep anything that isn't part of the
   mod out of it.
-  - `filelist.xml`: content package (modversion), depends on Home & Harbor.
+  - `filelist.xml`: content package (modversion), depends on Home & Harbor. Keep `steamworkshopid="3852501511"`:
+    it ties the mod to its Workshop item, so updates publish to the same page.
   - `PluginInfo.xml`: client and server plugin assemblies (`bin/Client`, `bin/Server`, tracked in git because the mod
     ships them; rebuild before committing source changes).
   - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` + `JanitorStation` component + 3x2
