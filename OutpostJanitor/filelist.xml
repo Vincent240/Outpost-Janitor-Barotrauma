@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ContentPackage name="Outpost Janitor" steamworkshopid="3852501511" modversion="1.5.0" corepackage="false" gameversion="1.15.34.1">
-  <!-- Needs the Home & Harbor expansion (workstations, dwellers, infested vents), loaded before this mod. -->
-  <Dependency identifier="homeandharbor" SteamAppIds="3714450" order="Below" />
+<ContentPackage name="Outpost Janitor" steamworkshopid="3852501511" modversion="1.6.1" corepackage="false" gameversion="1.15.38.1">
+  <!--
+    Needs the Home & Harbor expansion (workstations, dwellers, infested vents), loaded before this mod: "Above" puts this
+    mod above the DLC in the mod list, which loads bottom to top. The DLC must load first because this mod uses its
+    OutpostResources content type, which only exists once the DLC's plugin has loaded; otherwise the mod fails to load.
+  -->
+  <Dependency identifier="homeandharbor" SteamAppIds="3714450" order="Above" />
   <PluginInfo file="%ModDir%/PluginInfo.xml" />
   <Item file="%ModDir%/Content/Items/JanitorStation.xml" />
   <Item file="%ModDir%/Content/Items/PesticideItems.xml" />
+  <Afflictions file="%ModDir%/Content/Afflictions/JanitorAfflictions.xml" />
+  <!-- Home & Harbor's own content type (registered by the DLC): the counter behind the Squeaky Clean buff. -->
+  <OutpostResources file="%ModDir%/Content/Economy/JanitorResources.xml" />
   <Orders file="%ModDir%/Content/Orders/JanitorOrders.xml" />
   <Text file="%ModDir%/Content/Texts/English/JanitorEnglish.xml" />
 </ContentPackage>

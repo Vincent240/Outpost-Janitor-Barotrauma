@@ -1,26 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Items>
   <!--
-    Janitor's Station: a Home & Harbor workstation. Bought from the device catalog (the mod adds it to the same
-    catalog category as the DLC's own workstations) and placed in an owned outpost. Assign a dweller to it in the
+    Janitor's Station: a Home & Harbor workstation. Bought from the device catalog (see the CatalogItem below) and placed
+    in an owned outpost. Assign a dweller to it in the
     dweller management screen and they become the outpost's janitor.
   -->
   <Item identifier="janitorstation" category="Machine" tags="janitorstation,workstation,furniture" scale="0.5" linkable="false">
     <Sprite texture="%ModDir%/Content/Items/JanitorStation.png" sourcerect="0,0,256,320" depth="0.84" origin="0.5,0.5" />
 
-    <!-- The DLC's workstation logic: who's assigned, their title, and the order they get. -->
+    <!--
+      The station's entry in the Home & Harbor device catalog, next to the DLC's farming workstations: price, materials and
+      placement rules (any attribute of the catalog's own CatalogItems works here, e.g. maxPerModule). Home & Harbor 1.29.3+
+      adds catalog entries defined in items to the catalog itself; no identifier needed, it's always this item.
+    -->
+    <CatalogItem catalog="devicecatalog" category="farming" cost="50" attachesToFloor="true" maxPerOutpost="3">
+      <ResourceCost item="steel" amount="2" />
+      <ResourceCost item="plastic" amount="1" />
+    </CatalogItem>
+
+    <!--
+      The DLC's workstation logic: who's assigned, their title, and the order they get.
+      Production works like the DLC's own workstations: each work shift a janitor is assigned, the station adds 0.2-0.5
+      pesticide cans (more with the janitor's mechanical skill, which the job trains) to the outpost's Basic Supplies, where
+      they're listed in the Resources tab. The cans appear in the outpost, in the station's locker if it has room.
+      MaxItemCount: production pauses while the outpost already has that many cans (like the DLC's own workstations).
+    -->
     <WorkstationComponent
       JobTitle="janitor.jobtitle"
       OrdersToAssign="janitorduties"
       ObjectivePriority="10"
       MaxAssignedNPCs="1"
       MenuOrder="0"
-      IndicatorColor="214,178,52,255" />
+      SkillIdentifier="mechanical"
+      SkillIncreasePerWorldStep="100.0"
+      IndicatorColor="214,178,52,255">
+      <ResourceGenerator>
+        <ProducedResource identifier="workstation_goods" AmountAtMinSkill="0.2" AmountAtMaxSkill="0.5" MaxItemCount="8">
+          <ItemResourceItem item="pesticidecan" />
+        </ProducedResource>
+      </ResourceGenerator>
+    </WorkstationComponent>
 
     <!--
       How the janitor works. Identifiers can also be tags; separate several with commas.
-      While away: a manned station cleans the whole outpost (CleansWhileAway), and each work shift has a HappinessChance of
-      raising the dwellers' happiness by HappinessBonus for HappinessDuration shifts.
+      While away: a manned station takes away AwayDirtReduction (half) of the dirt the outpost gets, and each work shift has a
+      SqueakyCleanChance of earning the "Squeaky Clean" buff: SqueakyCleanBonus happiness for SqueakyCleanDuration shifts.
       ResourceCategory: the resource the station is listed under in the outpost's Resources tab (identifier or in-game name).
     -->
     <JanitorStation
@@ -31,29 +55,19 @@
       CleanRadius="500"
       CleanRate="0.25"
       TrashContainers="trashcan,trashbin,garbagecan,garbagebin,wastebin,dustbin,rubbishbin"
-      ProducedItem="pesticidecan"
-      ProducedPerShiftMin="0.2"
-      ProducedPerShiftMax="0.5"
-      MaxBankedItems="10"
       MinRoomDirtiness="0.03"
       MinSectionGrime="0.02"
       CorpseGracePeriod="30"
       MaxDragTime="120"
-      CleansWhileAway="true"
-      HappinessChance="0.05"
-      HappinessBonus="2"
-      HappinessDuration="10"
-      ResourceCategory="basicsupplies">
-      <!-- Price and placement rules in the device catalog (any CatalogItem attribute works here, e.g. maxPerModule). -->
-      <DeviceCatalogEntry cost="50" attachesToFloor="true" maxPerOutpost="3">
-        <ResourceCost item="steel" amount="2" />
-        <ResourceCost item="plastic" amount="1" />
-      </DeviceCatalogEntry>
-    </JanitorStation>
+      AwayDirtReduction="0.5"
+      SqueakyCleanChance="0.15"
+      SqueakyCleanBonus="5"
+      SqueakyCleanDuration="8"
+      ResourceCategory="producedgoods" />
 
     <!--
       The supply locker: 3 slots wide, 2 tall, in a framed panel like a storage container. The janitor grabs tools from here
-      first, and the station's shift production (pesticide cans) is delivered here. Comes stocked the first time it's placed.
+      first, and the pesticide cans the station produces appear here when there's room (the can's preferred container). Comes stocked the first time it's placed.
       (Stations placed before pesticide existed, or without a sprayer, get the missing ones the first time a janitor works there.)
     -->
     <ItemContainer capacity="6" slotsperrow="3" canbeselected="true" hideitems="true" msg="ItemMsgInteractSelect"

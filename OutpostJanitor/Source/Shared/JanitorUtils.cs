@@ -212,34 +212,65 @@ namespace OutpostJanitor
         private static readonly FieldInfo? decalUpdatePendingField =
             typeof(Hull).GetField("decalUpdatePending", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        /// <summary>
-        /// Cleans a whole room at once: all the grime off its walls and all the splatter that can be cleaned. Paint is left alone
-        /// (splatter on a painted wall is faded on its own, without touching the paint). Cleaned splatter is taken off the room
-        /// straight away rather than at the room's next update, so it no longer counts towards the room's dirt for the DLC's
-        /// infestation roll. Only does anything on the server or in single player; the game syncs the walls to everyone else.
-        /// </summary>
-        /// <returns>Was there anything to clean?</returns>
-        public static bool CleanWholeHull(Hull hull)
+        /// <summary>A room's walls at one moment: each section's grime (-1 for a painted section) and the splatter on them.</summary>
+        public sealed class WallSnapshot
         {
-            if (!JanitorUtils.HasAuthority) { return false; }
+            public readonly float[] Grime;
+            public readonly HashSet<Decal> Decals;
+
+            public WallSnapshot(Hull hull)
+            {
+                var sections = hull.BackgroundSections;
+                Grime = new float[sections?.Count ?? 0];
+                for (int i = 0; i < Grime.Length; i++)
+                {
+                    BackgroundSection section = sections![i];
+                    Grime[i] =
+                        section.Color == section.DirtColor ? section.ColorStrength :
+                        section.ColorStrength <= 0.0f ? 0.0f :
+                        -1.0f;
+                }
+                Decals = new HashSet<Decal>(GetDecals(hull));
+            }
+        }
+
+        /// <summary>
+        /// Takes away <paramref name="fraction"/> of the dirt a room got since <paramref name="before"/>: that share of the grime
+        /// added to each wall section, and that share of the new splatter (rounded at random). Dirt that was already there is
+        /// left alone, and so is paint. Cleaned splatter is taken off the room straight away rather than at its next update, so
+        /// it no longer counts towards the room's dirt for the DLC's infestation roll. Only does anything on the server or in
+        /// single player; the game syncs the walls to everyone else.
+        /// </summary>
+        /// <returns>Was anything cleaned?</returns>
+        public static bool ReduceNewDirt(Hull hull, WallSnapshot before, float fraction)
+        {
+            if (!JanitorUtils.HasAuthority || fraction <= 0.0f) { return false; }
             if (hull.BackgroundSections == null || hull.BackgroundSections.Count == 0 || !hull.SupportsPaintedColors) { return false; }
+            fraction = Math.Min(fraction, 1.0f);
 
             bool cleanedAny = false;
-            var decals = GetCleanableDecals(hull);
-            foreach (BackgroundSection section in hull.BackgroundSections)
+            var sections = hull.BackgroundSections;
+            for (int i = 0; i < sections.Count && i < before.Grime.Length; i++)
             {
-                if (!IsGrimy(section, 0.0f)) { continue; }
-                //a strength of 1 is more than the thickest grime (0.7); also fades any splatter on the section
-                hull.CleanSection(section, -1.0f, updateRequired: true);
+                BackgroundSection section = sections[i];
+                //painted before, or since: not grime
+                if (before.Grime[i] < 0.0f || section.Color != section.DirtColor) { continue; }
+                float added = section.ColorStrength - before.Grime[i];
+                if (added <= 0.0001f) { continue; }
+                hull.IncreaseSectionColorOrStrength(section, color: null, -added * fraction, requiresUpdate: true, isCleaning: true);
                 cleanedAny = true;
             }
-            foreach (Decal decal in decals)
+
+            var newDecals = GetDecals(hull).Where(d => !before.Decals.Contains(d) && d.BaseAlpha > DecalRemoveAlpha).ToList();
+            float share = newDecals.Count * fraction;
+            int toRemove = (int)share;
+            if (Rand.Range(0.0f, 1.0f, Rand.RandSync.Unsynced) < share - toRemove) { toRemove++; }
+            foreach (Decal decal in newDecals.OrderBy(_ => Rand.Int(int.MaxValue, Rand.RandSync.Unsynced)).Take(toRemove))
             {
-                if (decal.BaseAlpha <= DecalRemoveAlpha) { continue; }
                 decal.Clean(-1000.0f);
                 cleanedAny = true;
             }
-            RemoveFadedDecals(hull);
+            if (toRemove > 0) { RemoveFadedDecals(hull); }
             return cleanedAny;
         }
 

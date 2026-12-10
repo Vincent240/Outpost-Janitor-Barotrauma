@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Afflictions>
+  <!--
+    "Janitor on duty": 15% faster movement while the janitor works on their duties (they walk to everything but live
+    scurrywags). Hidden: no icon, not shown by health scanners, nothing to treat. The mod tops it up while the janitor is
+    working; it fades by half a point per second, so it's gone a second or two after they stop.
+  -->
+  <Affliction
+    identifier="janitoronduty"
+    type="talentbuff"
+    isbuff="true"
+    limbspecific="false"
+    indicatorlimb="Torso"
+    maxstrength="1"
+    showiconthreshold="1000"
+    showinhealthscannerthreshold="1000"
+    treatmentthreshold="1000">
+    <Effect minstrength="0" maxstrength="1"
+      strengthchange="-0.5"
+      minspeedmultiplier="1.15"
+      maxspeedmultiplier="1.15" />
+    <icon texture="Content/UI/MainIconsAtlas.png" sourcerect="128,896,128,128" color="214,178,52,255" origin="0,0" />
+  </Affliction>
+</Afflictions>

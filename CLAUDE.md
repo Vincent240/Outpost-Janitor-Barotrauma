@@ -2,8 +2,9 @@
 
 A Barotrauma **code mod** (C# plugin + content XML) for the **Home & Harbor** DLC. It adds a Janitor's Station
 workstation: the dweller assigned to it becomes the outpost's janitor and kills scurrywags, clears infested vents,
-disposes of corpses, scrubs grime off walls and tidies items. The station also makes pesticide cans each work shift,
-cleans the outpost while the player is away, and has a small chance per shift to raise happiness.
+disposes of corpses, scrubs grime off walls and tidies items. The janitor runs only after live pests (walks elsewhere, with
+a hidden 15% speed buff). The station produces pesticide cans into Basic Supplies each work shift (DLC ResourceGenerator),
+takes away half the dirt the outpost gets while the player is away, and can earn the outpost the "Squeaky Clean" happiness buff.
 
 The user plays and **hosts multiplayer** (campaign on their own server), publishes the mod on the Steam Workshop, and
 tests in game themselves. Nothing has been tested in game by Claude; treat behaviour claims accordingly.
@@ -12,12 +13,16 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 
 - `OutpostJanitor/`: the mod folder (what goes into `LocalMods` / the Workshop). Keep anything that isn't part of the
   mod out of it.
-  - `filelist.xml`: content package (modversion), depends on Home & Harbor. Keep `steamworkshopid="3852501511"`:
+  - `filelist.xml`: content package (modversion), depends on Home & Harbor with `order="Above"` (mod above the DLC in
+    the list = DLC loads first; the list loads bottom to top, and `Below` made the mod load first). Keep `steamworkshopid="3852501511"`:
     it ties the mod to its Workshop item, so updates publish to the same page.
   - `PluginInfo.xml`: client and server plugin assemblies (`bin/Client`, `bin/Server`, tracked in git because the mod
     ships them; rebuild before committing source changes).
-  - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` + `JanitorStation` component + 3x2
-    `ItemContainer` locker + `DeviceCatalogEntry`, cost 50 mk). Most tuning is attributes on `<JanitorStation>`.
+  - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` with a DLC `ResourceGenerator` for production
+    + `JanitorStation` component + 3x2 `ItemContainer` locker + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
+    on `<JanitorStation>`.
+  - `Content/Afflictions/JanitorAfflictions.xml`: hidden `janitoronduty` buff (1.15 speed multiplier).
+  - `Content/Economy/JanitorResources.xml`: `janitorsqueakyclean` counter (DLC `OutpostResources` content type).
   - `Content/Items/PesticideItems.xml`: the pesticide can (RepairTool that only hurts pests, `PesticideMist`
     component for the optional psychosis, fabricator recipes incl. refill).
   - `Content/Orders/JanitorOrders.xml`: hidden `janitorduties` order the workstation gives its dweller.
@@ -30,13 +35,15 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
   (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands `janitorstatus` (relayed to the
-  server), `janitorcatalog`, `janitorcleanliness`.
-- `JanitorStation.cs`: the station component: kits, shift production (saved `LastWorkShift`, `WasManned`,
-  `ProductionBank`), Resources-tab category, `WorkstationHelper` (reflection on the DLC workstation).
-- `OutpostUpkeep.cs`: work done while away, settled on arrival (cleaning + happiness).
-- `DlcBridge.cs`: reflection into the DLC's economy (outpost data, resources, temporary effects, resource history,
-  resource prefabs, `ResourceUIIdentifier`).
-- `DeviceCatalogInjector.cs`: adds the station to the DLC's device catalog at runtime (catalog isn't overridden).
+  server), `janitorcatalog`, `janitorcleanliness`, `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the
+  DLC's `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
+- `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
+  only delivers cans banked by pre-1.6 versions), Resources-tab category, records the outpost's walls in `OnMapLoaded`,
+  `WorkstationHelper` (reflection on the DLC workstation).
+- `OutpostUpkeep.cs`: work done while away, settled on arrival (halving new dirt + vent re-roll, Squeaky Clean roll).
+- `DlcBridge.cs`: reflection into the DLC's economy (outpost data, resource amounts, resource prefabs, the happiness
+  setter injected for Squeaky Clean, `ResourceUIIdentifier`).
+- `DeviceCatalog.cs`: read-only check/report of the station's device catalog entry (the DLC adds it from the item's `CatalogItem`).
 - `CleanlinessReport.cs`: `janitorcleanliness`, a read-only copy of the DLC's infestation check.
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
@@ -53,6 +60,13 @@ tools/build.sh "<Barotrauma install or reference-assembly folder>"
 Builds both DLLs into `OutpostJanitor/bin`. No game install in a cloud session: see `tools/build-env/README.md`
 (game source is public at github.com/FakeFishGames/Barotrauma, including `DLC/Home & Harbor`). Always build **both**
 client and server; check there are no new warnings.
+
+On the user's machine: `tools/build.sh "P:/SteamLibrary/steamapps/common/Barotrauma"` with the .NET 11 SDK (11.0.101; it
+targets net8.0 by restoring Microsoft.NETCore.App.Ref 8.0 from NuGet). Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Since 1.15.38 the
+game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (newer than the net8.0 ref pack: CS1705), so
+`OutpostJanitor.props` references the game's own copies (when present in GameDir). 1.6.1 is the first SDK build done here;
+1.6.0's DLLs came from a throwaway Roslyn host (game's Roslyn 4.14 + runtime implementation assemblies) and referenced
+`System.Private.CoreLib` instead of `System.Runtime`.
 
 ## Releasing (the user's routine)
 
@@ -74,6 +88,10 @@ Game / plugin API
 - Status effects: `UseTarget` conditionals are checked per target, but `NearbyCharacters` conditionals pass if *any*
   target matches, so use `targets=` to filter. `TargetSelf` conditionals only work for attacks.
 - Bots run only when their objective's priority is >= 50; AI inputs are cleared every update.
+- MP console commands: a client refuses any command it knows unless the server granted it (`HasConsoleCommandPermission`;
+  the host/owner gets every command the *server* has registered). So a client-only command (`DoNotRelayToServer`) must
+  also be registered on the server, or it's "not permitted" even for the host. Unknown commands are relayed to the server.
+  `CommandFlags.IsCheat` commands need `enablecheats` (checked on the client and on the server).
 - Right after walking through a door, `Character.CurrentHull` can still be the previous room; door waypoints sit in
   the doorway. Use `JanitorUtils.IsInHull` / `StepOutOfDoorway`, and latch "arrived" instead of re-checking each frame.
 - Decal `WorldPosition` is above the decal; use the sections it affects. Cleaned decals are only dropped from a hull at
@@ -85,19 +103,51 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
   `WorkstationHelper`, `VentHelper`), each failing quietly.
 - On arriving at a player outpost: `OutpostBuilder.DirtyHulls` (CampaignOnEnterOutpost; pets/flooding grime, oil
   splatter on machines) then `InfestVents` (RoundStarted). Dirt = AverageDirtiness + DecalCount / (MaxDecalsPerHull*2);
-  limit 0.5 furnished / 0.2 empty room; chance = shifts/5 x dirt, halved when furnished; max vents = modules / 2.
+  limit 0.5 furnished / 0.2 empty room; chance = shifts/5 x dirt, halved when furnished. Since 1.29.3: max infested vents
+  0 (<=3 modules) / 1 (4-10) / 2 (11+), no infestation in wet rooms (`Hull.IsWetRoom`), dirt scaled by OutpostSettings.xml
+  multipliers, staffed workstations with `MachinesMaintained` (mechanic's: 20) keep machines free of oil.
   Infested vents only release pests after their progress grows, so an infestation removed at round start spawned nothing.
 - Happiness is a `VariableResource` computed from the outpost's state; it can only be changed by temporary effects
   (value + duration in world steps), which tick in the DLC's ProgressWorld hook.
 - A workstation appears in the Resources tab under a resource via `ResourceGeneratorBaseComponent.ResourceUIIdentifier`.
-- Catalog (device catalog) categories are flat; the station is injected next to the DLC's workstations.
+- Workstation production = `<ResourceGenerator><ProducedResource identifier="workstation_goods" AmountAtMinSkill=..
+  AmountAtMaxSkill=..><ItemResourceItem item=../>` inside `WorkstationComponent` (with `SkillIdentifier`). `workstation_goods`
+  is part of the `producedgoods` CombinedResource; produced items are spawned in the outpost (preferred containers first).
+  Since 1.29.3 `MaxItemCount` on `ProducedResource` pauses production while the outpost has that many of the items.
+- Happiness = `VariableResource` whose value comes from `<Setter>`s in its prefab XML (read when each outpost's resource is
+  created, i.e. at campaign load); setters with a `LogTextTag` are listed by name in the happiness breakdown while active.
+  Temporary effects (`AddTemporaryEffect`) are anonymous. A `SimpleResource` with `<Generation><Subtract constant="1"/>`
+  counts down one per world step (the DLC's `nestmissioncooldown`); new resource prefabs are added to existing saves.
+- `OutpostResources` is a DLC-registered content type (`ContentFileRegistrar`, global `PluginData.DynamicTypes`). If the
+  mod loads before the DLC's plugin, that file fails ("Invalid content type"), and any error while a package loads unloads
+  the whole package (ContentPackage.LoadContentEnumerable). A client that updates only the mod keeps the DLC loaded and
+  doesn't see it; a fresh (hosted) server did, ran without the mod, and catalog purchases landed one entry off.
+- Mod list order: top = highest priority, loaded last. `Dependency order="Below"` puts the dependency above the mod
+  (loaded after it), `order="Above"` puts the mod above it (dependency loaded first). `AutoOrderModList` (on for the user)
+  re-sorts at startup on client and server.
+- Round start order (GameSession.StartRound): `Level.Generate` loads the outpost (items' `OnMapLoaded`) before the
+  CampaignOnEnterOutpost hooks, so `OnMapLoaded` sees the walls before the DLC's `DirtyHulls`.
+- Catalog (device catalog) categories are flat. Since H&H 1.29.3 an item can list itself: `<CatalogItem catalog="devicecatalog"
+  category="farming" ...>` as a direct child of `<Item>` (no identifier); `ItemCatalog` adds those (ordered by prefab UintIdentifier)
+  when it's created, identically on client and server. 1.6.1 switched to this; before, the mod injected into the catalog XML.
+- An `ItemCatalog` component builds its lists (`catalogItems`, `categories`, client GUI) once, when the item is created.
+  MP purchases send the index into `catalogItems`, so the two sides' lists must match (pre-1.6.1 runtime injection could
+  break that: purchases landed one entry off, on the Mechanic's Workstation).
 - Debug: `infestvent` (DLC console command) forces an infestation.
+- The DLC's content XML isn't in the public repo, but it is in the user's install:
+  `P:\SteamLibrary\steamapps\common\Barotrauma\DLC\Home & Harbor\Content` (Economy/Resources.xml, Items/Workstations.xml,
+  Texts/English/EnglishDLCFinal.xml). Look identifiers up there instead of guessing.
+- "Basic Supplies" is the resource `producedgoods` (the DLC's own workstations use `ResourceUIIdentifier="producedgoods"`);
+  `happiness` is a `VariableResource` in Economy/ResourcesHappiness.xml.
 
 ## Open questions / unverified
 
-- The identifier of the "Basic supplies" resource isn't in the public source (content XML isn't public). The station
-  resolves `ResourceCategory="basicsupplies"` by identifier or display name; `janitorstatus` lists all resources if it
-  doesn't match.
-- Happiness bonus duration (10 shifts) was Claude's choice; the user only specified 5% / +2.
+- 1.6.1 is untested in game: `janitorsqueakyclean`, `janitorcatalog` in MP after registering it on the server, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),
+  `MaxItemCount="8"` on the station's production.
+- 1.6.0 is untested in game: a mod's filelist using the DLC's `OutpostResources` type, the injected happiness setter
+  showing as "Squeaky Clean", cans spawning in the station locker via `PreferredContainer`, the speed buff on bots,
+  halving the new dirt (wall snapshot in `OnMapLoaded`).
+- The production skill (`mechanical`, `SkillIncreasePerWorldStep="100"`) was Claude's choice; the user asked for production
+  "like other workstations".
 - Pesticide can uses the `extinguisher` particle (tinted green); not checked in game.
-- The 1.5.0 features (cleaning while away, happiness, Resources tab) and the 1.4.1 doorway fix are untested in game.
+- The 1.4.1 doorway fix and the 1.5.0 Resources-tab listing are untested in game.

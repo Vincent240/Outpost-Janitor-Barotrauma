@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Resources>
+  <!--
+    The "Squeaky Clean" buff: how many work shifts it has left. A manned Janitor's Station sets it when it earns the buff
+    (see SqueakyClean* on <JanitorStation>), and it counts down by one each shift, like the DLC's nest mission cooldown.
+    While it's above zero, the outpost's happiness gets the bonus: the mod adds a setter for it to the DLC's happiness
+    resource when content loads, so it shows by name in the happiness breakdown (janitor.economylog.squeakyclean).
+  -->
+  <SimpleResource identifier="janitorsqueakyclean" defaultamount="0,0" minamount="0" maxamount="100" Hidden="true" LocationTypes="playeroutpost">
+    <Generation>
+      <Subtract constant="1"/>
+    </Generation>
+  </SimpleResource>
+</Resources>

@@ -12,7 +12,7 @@ namespace OutpostJanitor
     /// <summary>
     /// Marks an item as a janitor's station and holds the settings the janitor works with.
     /// The station itself is a Home &amp; Harbor workstation (WorkstationComponent); this component only adds
-    /// configuration, plus a "DeviceCatalogEntry" child element that the plugin uses to list the station in the device catalog.
+    /// configuration. (The station's device catalog entry is a CatalogItem element on the item itself, see <see cref="DeviceCatalog"/>.)
     /// </summary>
     public sealed class JanitorStation : ItemComponent
     {
@@ -31,19 +31,13 @@ namespace OutpostJanitor
                          "Any container whose identifier or a tag contains \"trash\", \"garbage\" or \"rubbish\" counts too.")]
         public string TrashContainers { get; set; } = "trashcan,trashbin,garbagecan,garbagebin,wastebin,dustbin,rubbishbin";
 
-        [Serialize("pesticidecan", IsPropertySaveable.No, description: "What the station produces while it's manned.")]
+        [Serialize("pesticidecan", IsPropertySaveable.No,
+            description: "What the station's own production made, before version 1.6 (now the DLC's ResourceGenerator in the WorkstationComponent produces). " +
+                         "Only used to deliver what's still banked in stations from older versions.")]
         public string ProducedItem { get; set; } = "pesticidecan";
 
-        [Serialize(0.2f, IsPropertySaveable.No, description: "Least amount of ProducedItem made per work shift while a janitor is assigned (a random amount between this and the max).")]
-        public float ProducedPerShiftMin { get; set; } = 0.2f;
-
-        [Serialize(0.5f, IsPropertySaveable.No, description: "Most amount of ProducedItem made per work shift while a janitor is assigned.")]
-        public float ProducedPerShiftMax { get; set; } = 0.5f;
-
-        [Serialize(10, IsPropertySaveable.No, description: "Most whole items the station keeps banked when its locker is full (the rest of the production is lost).")]
-        public int MaxBankedItems { get; set; } = 10;
-
-        [Serialize(0.0f, IsPropertySaveable.Yes, description: "Production made but not yet delivered to the locker (whole items are delivered as soon as there's room).")]
+        [Serialize(0.0f, IsPropertySaveable.Yes,
+            description: "Production banked by versions before 1.6 and not yet delivered to the locker (whole items are delivered as soon as there's room).")]
         public float ProductionBank { get; set; }
 
         [Serialize(-1, IsPropertySaveable.Yes, description: "The campaign's work shift (world step) count the last time production was checked. -1 = never.")]
@@ -52,26 +46,27 @@ namespace OutpostJanitor
         [Serialize(false, IsPropertySaveable.Yes, description: "Was a janitor assigned to the station at the last check? Assignments can only change while you're in the outpost, so this tells whether the shifts since then were worked.")]
         public bool WasManned { get; set; }
 
-        [Serialize(true, IsPropertySaveable.No,
-            description: "Does a manned station keep the outpost clean while you're away? When you arrive after work shifts have passed, " +
-                         "the grime and splatter that built up are gone (before the game decides which vents get infested).")]
-        public bool CleansWhileAway { get; set; } = true;
+        [Serialize(0.5f, IsPropertySaveable.No,
+            description: "How much of the dirt the outpost gets while you're away a manned station takes away (0-1): when you arrive after work " +
+                         "shifts have passed, this share of the new grime and splatter is gone (before the game decides which vents get infested). " +
+                         "The rest is left for the janitor. 0 = off.")]
+        public float AwayDirtReduction { get; set; } = 0.5f;
 
-        [Serialize(0.05f, IsPropertySaveable.No, description: "Chance per work shift (while manned) that the clean outpost cheers the dwellers up.")]
-        public float HappinessChance { get; set; } = 0.05f;
+        [Serialize(0.15f, IsPropertySaveable.No,
+            description: "Chance per work shift (while manned and you're away) that the outpost earns the Squeaky Clean buff.")]
+        public float SqueakyCleanChance { get; set; } = 0.15f;
 
-        [Serialize(2.0f, IsPropertySaveable.No, description: "How much happiness the dwellers gain when they're cheered up.")]
-        public float HappinessBonus { get; set; } = 2.0f;
+        [Serialize(5.0f, IsPropertySaveable.No,
+            description: "How much happiness the Squeaky Clean buff gives. Read once, when content loads (it's part of the outposts' happiness).")]
+        public float SqueakyCleanBonus { get; set; } = 5.0f;
 
-        [Serialize(10, IsPropertySaveable.No,
-            description: "How many work shifts the happiness lasts. (Happiness in Home & Harbor is worked out from the outpost's state, " +
-                         "so a change to it always comes with a duration, like the DLC's own events.)")]
-        public int HappinessDuration { get; set; } = 10;
+        [Serialize(8, IsPropertySaveable.No, description: "How many work shifts the Squeaky Clean buff lasts.")]
+        public int SqueakyCleanDuration { get; set; } = 8;
 
-        [Serialize("basicsupplies", IsPropertySaveable.No,
+        [Serialize("producedgoods", IsPropertySaveable.No,
             description: "The resource the station is listed under in the outpost's Resources tab (in its Workstations section): " +
                          "a resource identifier, or its name as shown in the game.")]
-        public string ResourceCategory { get; set; } = "basicsupplies";
+        public string ResourceCategory { get; set; } = "producedgoods";
 
         [Serialize("pesticidecan", IsPropertySaveable.No, description: "Identifiers or tags of the items the janitor sprays scurrywags with (items with a RepairTool component that empty as they're used).")]
         public string PesticideSprayers { get; set; } = "pesticidecan";
@@ -153,12 +148,13 @@ namespace OutpostJanitor
         }
 
         /// <summary>
-        /// Shift production, in the spirit of Home &amp; Harbor's workstations: for every work shift (world step) that passes while
-        /// a janitor is assigned, the station makes a random 0.2-0.5 pesticide cans, banked until whole cans can go in its locker.
+        /// Keeps track of the work shifts the station was manned for (the work it does while you're away, see <see cref="GetWorkedShifts"/>).
+        /// The pesticide cans themselves are made by the DLC's own ResourceGenerator in the station's WorkstationComponent, like any
+        /// other workstation, into the outpost's Basic Supplies.
         ///
         /// Shifts only pass while you're away, and dwellers can only be (un)assigned while you're here, so the station remembers
         /// the shift count and whether it was manned at its last check (both saved with the outpost). When you come back, the
-        /// shifts in between are credited if it was manned when you left. Runs on the server / in single player, in campaigns only.
+        /// shifts in between count as worked if it was manned when you left. Runs on the server / in single player, in campaigns only.
         /// </summary>
         public void UpdateProduction()
         {
@@ -167,24 +163,14 @@ namespace OutpostJanitor
             //give newly bought stations and loading dwellers a moment to settle
             if (Timing.TotalTime - createdTime < KitCheckDelay) { return; }
 
-            int shift = map.WorldStepCount;
-            if (LastWorkShift >= 0 && shift > LastWorkShift && WasManned)
-            {
-                int shifts = shift - LastWorkShift;
-                float min = Math.Max(ProducedPerShiftMin, 0.0f), max = Math.Max(ProducedPerShiftMax, min);
-                for (int i = 0; i < shifts; i++)
-                {
-                    ProductionBank += Rand.Range(min, max, Rand.RandSync.Unsynced);
-                }
-                ProductionBank = Math.Min(ProductionBank, MaxBankedItems + 0.99f);
-            }
-            LastWorkShift = shift;
+            LastWorkShift = map.WorldStepCount;
             WasManned = WorkstationHelper.GetAssignedCount(item) > 0;
 
+            //cans banked by older versions of the mod
             DeliverProduction();
         }
 
-        /// <summary>Puts whole produced items in the locker while there's room; the rest stays banked.</summary>
+        /// <summary>Puts whole items banked by older versions in the locker while there's room; the rest stays banked.</summary>
         private void DeliverProduction()
         {
             if (ProductionBank < 1.0f) { return; }
@@ -208,10 +194,16 @@ namespace OutpostJanitor
 
         public string DescribeProduction()
         {
-            string manned = WorkstationHelper.GetAssignedCount(item) > 0 ? "manned" : "not manned (makes nothing)";
-            string name = ItemPrefab.Prefabs.TryGet(ProducedItem.ToIdentifier(), out ItemPrefab? prefab) && prefab != null ? prefab.Name.Value : ProducedItem;
-            return $"Janitor's Station #{item.ID}: {manned}, {ProducedPerShiftMin:0.##}-{ProducedPerShiftMax:0.##} {name} per work shift, " +
-                   $"{ProductionBank:0.00} banked (whole ones go in the locker when there's room)";
+            string manned = WorkstationHelper.GetAssignedCount(item) > 0
+                ? "manned (produces into Basic Supplies each work shift, like the DLC's workstations)"
+                : "not manned (produces nothing)";
+            string banked = "";
+            if (ProductionBank >= 1.0f)
+            {
+                string name = ItemPrefab.Prefabs.TryGet(ProducedItem.ToIdentifier(), out ItemPrefab? prefab) && prefab != null ? prefab.Name.Value : ProducedItem;
+                banked = $", {(int)ProductionBank} {name} left over from an older version (they go in the locker when there's room)";
+            }
+            return $"Janitor's Station #{item.ID}: {manned}{banked}";
         }
 
         /// <summary>
@@ -252,6 +244,23 @@ namespace OutpostJanitor
                 {
                     Entity.Spawner.AddItemToSpawnQueue(prefab, container.Inventory);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The outpost has loaded, before any of the round's hooks run: the moment to record its walls, so the dirt the DLC adds
+        /// for the time you were away can be told apart from the dirt that was already there (see <see cref="OutpostUpkeep"/>).
+        /// </summary>
+        public override void OnMapLoaded()
+        {
+            base.OnMapLoaded();
+            try
+            {
+                OutpostUpkeep.RecordOutpostOnLoad();
+            }
+            catch (Exception e)
+            {
+                JanitorSafety.LogOnce("[Outpost Janitor] Couldn't record the outpost's walls as it loaded.", e);
             }
         }
 

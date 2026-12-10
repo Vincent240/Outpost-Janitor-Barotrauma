@@ -15,8 +15,9 @@ namespace OutpostJanitor
     /// How the DLC does it: when you arrive at your own outpost after work shifts have passed, each vent that can be infested
     /// is checked once. The room's dirt is the average wall grime plus 0.05 per splatter decal (up to 10 decals, so +0.5 at most).
     /// Rooms with a workstation or furniture need a dirt of 0.5 before anything can happen; empty rooms only 0.2. Past that, the
-    /// chance is (shifts away / 5) × dirt, halved in furnished rooms. At most half as many vents as the outpost has modules can be
-    /// infested at once. Docked subs are checked along with the outpost.
+    /// chance is (shifts away / 5) × dirt, halved in furnished rooms. Vents in wet rooms (airlocks, flooded rooms) can't be
+    /// infested. At most 1 vent can be infested at once in an outpost of 4-10 modules, 2 with 11 or more, none with 3 or fewer
+    /// (since Home &amp; Harbor 1.29.3). Docked subs are checked along with the outpost.
     /// </summary>
     internal static class CleanlinessReport
     {
@@ -76,7 +77,7 @@ namespace OutpostJanitor
 
             var allVents = ventsByHull.Values.SelectMany(v => v).ToList();
             int infested = allVents.Count(v => VentHelper.GetVent(v) is ItemComponent c && VentHelper.IsInfested(c));
-            int maxInfested = outpost.OutpostModules.Count / 2;
+            int maxInfested = MaxInfestedVents(outpost.OutpostModules.Count);
             int atRisk = rooms.Count(r => r.CanGetInfested);
 
             string outpostName = outpost.Info.DisplayName.Value;
@@ -84,7 +85,7 @@ namespace OutpostJanitor
             lines.Add(new Line($"[Outpost Janitor] Cleanliness of {where}:", Color.White));
             Color summaryColor = infested > 0 ? InfestedColor : atRisk > 0 ? Color.Orange : Color.LightGreen;
             string cap = outpost.OutpostModules.Any()
-                ? $"{infested} of {allVents.Count} vent(s) infested; the game infests at most {maxInfested} at a time (half the module count)."
+                ? $"{infested} of {allVents.Count} vent(s) infested; the game infests at most {maxInfested} at a time with {outpost.OutpostModules.Count} module(s)."
                 : $"{infested} of {allVents.Count} vent(s) infested.";
             lines.Add(new Line($"  {cap} {atRisk} room(s) dirty enough to get infested.", summaryColor));
             if (outpost.OutpostModules.Any() && infested >= maxInfested)
@@ -138,7 +139,7 @@ namespace OutpostJanitor
             }
             else if (room.Vents.All(v => VentHelper.GetVent(v) is ItemComponent c && !CanBeInfested(c)))
             {
-                vents = $"{room.Vents.Count} vent(s), sealed (can't be infested)";
+                vents = $"{room.Vents.Count} vent(s), can't be infested (sealed, or a wet room)";
             }
             else
             {
@@ -194,7 +195,16 @@ namespace OutpostJanitor
                 return false;
             });
 
+        /// <summary>Same as the DLC's InfestableVentComponent.CanBeInfested.</summary>
         private static bool CanBeInfested(ItemComponent vent)
-            => !vent.Item.HasTag(Tags.DisallowInfesting) && !vent.Item.NonInteractable;
+            => !vent.Item.HasTag(Tags.DisallowInfesting) && !vent.Item.NonInteractable && vent.Item.CurrentHull is not { IsWetRoom: true };
+
+        /// <summary>How many vents the DLC infests at most (OutpostBuilder.InfestVents).</summary>
+        private static int MaxInfestedVents(int moduleCount) => moduleCount switch
+        {
+            <= 3 => 0,
+            <= 10 => 1,
+            _ => 2
+        };
     }
 }

@@ -13,10 +13,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>OutpostJanitor</RootNamespace>
-    <Version>1.5.0</Version>
+    <Version>1.6.1</Version>
     <Authors>Outpost Janitor</Authors>
     <Product>Outpost Janitor</Product>
-    <GameVersion>1.15.34.1</GameVersion>
+    <GameVersion>1.15.38.1</GameVersion>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Barotrauma</GameDir>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -43,5 +43,15 @@
     <Reference Include="Farseer.NetStandard"><HintPath>$(GameDir)/Farseer.NetStandard.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="XNATypes"><HintPath>$(GameDir)/XNATypes.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Lidgren.NetStandard"><HintPath>$(GameDir)/Lidgren.NetStandard.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <!--
+    The game (1.15.38) is built against System.Collections.Immutable and System.Reflection.Metadata 9.0, newer than the
+    net8.0 reference pack's 8.0 (error CS1705), and ships those 9.0 assemblies itself: reference the game's copies.
+    Conditional, so a folder of reference assemblies without them (tools/build-env) still works.
+  -->
+  <ItemGroup>
+    <Reference Include="System.Collections.Immutable" Condition="Exists('$(GameDir)/System.Collections.Immutable.dll')"><HintPath>$(GameDir)/System.Collections.Immutable.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.Reflection.Metadata" Condition="Exists('$(GameDir)/System.Reflection.Metadata.dll')"><HintPath>$(GameDir)/System.Reflection.Metadata.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

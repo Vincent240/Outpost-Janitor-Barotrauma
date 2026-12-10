@@ -14,6 +14,8 @@
     <InventoryIcon texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" origin="0.5,0.5" />
     <Sprite texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" depth="0.55" origin="0.5,0.5" />
     <Body width="44" height="118" density="12" />
+    <!-- Kept in the Janitor's Station's locker: produced cans are spawned there, and bots tidying up put loose cans back there. -->
+    <PreferredContainer primary="janitorstation" />
 
     <!-- A new can. -->
     <Fabricate suitablefabricators="fabricator" requiredtime="15">

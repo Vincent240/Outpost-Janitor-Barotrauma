@@ -39,10 +39,9 @@ namespace OutpostJanitor
         internal static BooleanSetting? DisposePetCorpses;
         internal static BooleanSetting? UseDeconstructors;
         internal static BooleanSetting? JanitorChatter;
-        internal static BooleanSetting? RunBetweenJobs;
+        internal static BooleanSetting? HaulAss;
         internal static BooleanSetting? PesticidePsychosis;
 
-        private readonly List<XElement> injectedCatalogEntries = new List<XElement>();
 
         public void Init()
         {
@@ -63,18 +62,106 @@ namespace OutpostJanitor
                 onCommandExecuted: args => GetStatusLines().ForEach(line => Console.NewMessage(line, Color.LightGreen)),
                 onCommandExecutedByClient: (client, cursorPos, args) =>
                     GetStatusLines().ForEach(line => GameMain.Server?.SendDirectChatMessage(line, client)));
+            //A client may only run a console command in multiplayer if the server knows the command (the host gets every command
+            //the server has registered). The client runs its own janitorcatalog, but the server must register it too, or the
+            //client refuses it as "not permitted". Run on the server (console or relayed), it shows the server's own view.
+            Console.RegisterCommand(CatalogCommand, CatalogHelp, CommandFlags.None,
+                onCommandExecuted: args => GetCatalogLines().ForEach(line => Console.NewMessage(line, Color.LightGreen)),
+                onCommandExecutedByClient: (client, cursorPos, args) =>
+                    GetCatalogLines().ForEach(line => GameMain.Server?.SendDirectChatMessage(line, client)));
+            //server-authoritative: the server sets the counter and sends the outpost's resources to the clients
+            Console.RegisterCommand(SqueakyCleanCommand, SqueakyCleanHelp, CommandFlags.IsCheat,
+                onCommandExecuted: args => SetSqueakyClean(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)),
+                onCommandExecutedByClient: (client, cursorPos, args) =>
+                    SetSqueakyClean(args).ForEach(line => GameMain.Server?.SendDirectChatMessage(line, client)));
 #else
             //not flagged DoNotRelayToServer: in multiplayer the command is sent to the server, which answers in the chat
             //(and if the server doesn't know the command, its copy of the mod isn't running)
             Console.RegisterCommand("janitorstatus", statusHelp, CommandFlags.None,
                 args => GetStatusLines().ForEach(line => Console.NewMessage(line, Color.LightGreen)));
             //your own game's view of the catalog, to compare with the server's answer to janitorstatus
-            Console.RegisterCommand("janitorcatalog", "janitorcatalog: Shows where the Janitor's Station is in your own game's device catalog.",
-                CommandFlags.DoNotRelayToServer,
-                args => DeviceCatalogInjector.DescribeListings().ToList().ForEach(line => Console.NewMessage("[Outpost Janitor] (local) " + line, Color.LightGreen)));
+            Console.RegisterCommand(CatalogCommand, CatalogHelp, CommandFlags.DoNotRelayToServer,
+                args => GetCatalogLines().ForEach(line => Console.NewMessage(line, Color.LightGreen)));
+            //not flagged DoNotRelayToServer: in multiplayer the server sets it (and syncs it to everyone); in single player it runs here
+            Console.RegisterCommand(SqueakyCleanCommand, SqueakyCleanHelp, CommandFlags.IsCheat,
+                args => SetSqueakyClean(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)));
 #endif
             //works from your own game's view of the outpost (wall grime, splatter and vents are all synced from the server)
             Console.RegisterCommand(CleanlinessCommand, CleanlinessHelp, CommandFlags.DoNotRelayToServer, PrintCleanliness);
+        }
+
+        private const string CatalogCommand = "janitorcatalog";
+        private const string CatalogHelp =
+            "janitorcatalog: Shows where the Janitor's Station is in each device catalog that exists right now, in your own game " +
+            "(compare with janitorstatus, which shows the server's). Multiplayer purchases refer to catalog entries by position.";
+
+        private static List<string> GetCatalogLines()
+        {
+#if SERVER
+            const string side = "server";
+#else
+            const string side = "local";
+#endif
+            return DeviceCatalog.DescribeListings().Select(l => $"[Outpost Janitor] ({side}) {l}").ToList();
+        }
+
+        private const string SqueakyCleanCommand = "janitorsqueakyclean";
+        private const string SqueakyCleanHelp =
+            "janitorsqueakyclean [shifts]: (cheat) Gives the outpost you're at the Squeaky Clean buff for that many work shifts " +
+            "(default: the station's SqueakyCleanDuration, 8), to test it. 0 ends it. In multiplayer the server applies it.";
+
+        /// <summary>The janitorsqueakyclean command: sets the current outpost's Squeaky Clean counter. Returns what to tell the user.</summary>
+        private static List<string> SetSqueakyClean(string[] args)
+        {
+            var lines = new List<string>();
+            try
+            {
+                if (GameMain.GameSession?.Campaign?.Map?.CurrentLocation is not Location location)
+                {
+                    lines.Add("[Outpost Janitor] Squeaky Clean can only be set in a campaign, at an outpost.");
+                    return lines;
+                }
+                float shifts = GetStationSetting(nameof(JanitorStation.SqueakyCleanDuration), 8.0f);
+                if (args.Length > 0 && (!float.TryParse(args[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out shifts) || shifts < 0.0f))
+                {
+                    lines.Add($"[Outpost Janitor] \"{args[0]}\" isn't a number of work shifts. Usage: {SqueakyCleanHelp}");
+                    return lines;
+                }
+                if (!JanitorUtils.HasAuthority)
+                {
+                    lines.Add("[Outpost Janitor] Only the server can change Squeaky Clean.");
+                    return lines;
+                }
+                if (!DlcBridge.TrySetResource(location, OutpostUpkeep.SqueakyCleanResource, (float)Math.Round(shifts), out string? error))
+                {
+                    lines.Add($"[Outpost Janitor] Couldn't set Squeaky Clean at {location.DisplayName}: {error}.");
+                    return lines;
+                }
+                lines.Add($"[Outpost Janitor] {location.DisplayName}: {DescribeSqueakyClean(location)}");
+                if (DlcBridge.GetResourceAmount(location, "happiness".ToIdentifier()) is float happiness)
+                {
+                    lines.Add($"[Outpost Janitor] {location.DisplayName}: happiness is now {happiness:0}.");
+                }
+            }
+            catch (Exception e)
+            {
+                Console.ThrowError("[Outpost Janitor] Failed to set Squeaky Clean.", e);
+                lines.Add("[Outpost Janitor] Failed to set Squeaky Clean (see the console).");
+            }
+            return lines;
+        }
+
+        /// <summary>An attribute of the Janitor's Station's &lt;JanitorStation&gt; element (the first station prefab found).</summary>
+        private static float GetStationSetting(string attribute, float defaultValue)
+        {
+            foreach (ItemPrefab prefab in ItemPrefab.Prefabs)
+            {
+                if (prefab.ConfigElement?.GetChildElement(nameof(JanitorStation)) is ContentXElement element)
+                {
+                    return element.GetAttributeFloat(attribute, defaultValue);
+                }
+            }
+            return defaultValue;
         }
 
         private const string CleanlinessCommand = "janitorcleanliness";
@@ -112,13 +199,33 @@ namespace OutpostJanitor
             {
                 Console.ThrowError("[Outpost Janitor] Failed to check the Janitor's Station's starter supplies.", e);
             }
-            //Home & Harbor may load after this mod, in which case its catalog isn't there yet: that's checked again at round start
-            EnsureCatalogEntry(reportIfMissing: false);
+            EnsureSqueakyCleanSetter();
+        }
+
+        /// <summary>Identifier of the text the Squeaky Clean buff is listed under in the happiness breakdown.</summary>
+        internal static readonly Identifier SqueakyCleanLogTag = "janitor.economylog.squeakyclean".ToIdentifier();
+        private readonly List<XElement> injectedHappinessSetters = new List<XElement>();
+
+        /// <summary>
+        /// Adds the Squeaky Clean bonus to Home &amp; Harbor's happiness (see <see cref="OutpostUpkeep"/>). The bonus is the
+        /// SqueakyCleanBonus attribute of the station's &lt;JanitorStation&gt; element. Outposts pick it up as the campaign loads.
+        /// </summary>
+        private void EnsureSqueakyCleanSetter()
+        {
+            try
+            {
+                float bonus = GetStationSetting(nameof(JanitorStation.SqueakyCleanBonus), 5.0f);
+                if (bonus == 0.0f) { return; }
+                DlcBridge.EnsureHappinessSetter(OutpostUpkeep.SqueakyCleanResource, bonus, SqueakyCleanLogTag, injectedHappinessSetters);
+            }
+            catch (Exception e)
+            {
+                Console.ThrowError("[Outpost Janitor] Failed to add the Squeaky Clean buff to the outposts' happiness.", e);
+            }
         }
 
         private void OnEnterOutpost(CampaignMode mode, Location location, Submarine outpost)
         {
-            EnsureCatalogEntry(reportIfMissing: false);
             try
             {
                 OutpostUpkeep.OnEnterOutpost(location, outpost);
@@ -131,7 +238,9 @@ namespace OutpostJanitor
 
         private void OnRoundStarted(GameSession gameSession)
         {
-            EnsureCatalogEntry(reportIfMissing: true);
+            CheckCatalogEntry();
+            //in case Home & Harbor's resources weren't loaded yet at content load (only helps outposts loaded after this)
+            EnsureSqueakyCleanSetter();
             try
             {
                 OutpostUpkeep.OnRoundStarted();
@@ -146,14 +255,13 @@ namespace OutpostJanitor
             }
         }
 
-        private void EnsureCatalogEntry(bool reportIfMissing)
+        /// <summary>Warns if the Janitor's Station can't be bought (the DLC adds it to its device catalog, see <see cref="DeviceCatalog"/>).</summary>
+        private static void CheckCatalogEntry()
         {
             try
             {
-                if (DeviceCatalogInjector.EnsureListed(injectedCatalogEntries) || !reportIfMissing) { return; }
-                const string message =
-                    "[Outpost Janitor] Couldn't find the Home & Harbor device catalog, so the Janitor's Station can't be bought. " +
-                    "Is the Home & Harbor expansion enabled?";
+                if (DeviceCatalog.IsListed(out string problem)) { return; }
+                string message = "[Outpost Janitor] " + problem;
                 Console.AddWarning(message);
 #if SERVER
                 //a hosted server's console isn't easy to see, so tell the players too
@@ -162,7 +270,7 @@ namespace OutpostJanitor
             }
             catch (Exception e)
             {
-                Console.ThrowError("[Outpost Janitor] Failed to add the Janitor's Station to the device catalog.", e);
+                Console.ThrowError("[Outpost Janitor] Failed to check the Janitor's Station's device catalog entry.", e);
             }
         }
 
@@ -191,7 +299,9 @@ namespace OutpostJanitor
                 foreach (Character character in Character.CharacterList)
                 {
                     if (character.IsDead || character.Removed || character.AIController is not HumanAIController) { continue; }
-                    JanitorObjectiveFactory.TryGetActiveJanitorObjective(character)?.HandlePestsInsteadOfFighting();
+                    if (JanitorObjectiveFactory.TryGetActiveJanitorObjective(character) is not AIObjectiveJanitor janitor) { continue; }
+                    janitor.HandlePestsInsteadOfFighting();
+                    janitor.MaintainOnDutyBuff();
                 }
             }
             catch (System.Exception e)
@@ -215,20 +325,19 @@ namespace OutpostJanitor
             JanitorServices.Hooks.DeregisterHook<PluginCampaignOnEnterOutpostDelegate>(OnEnterOutpost);
             JanitorServices.Hooks.DeregisterHook<PluginRoundStartedDelegate>(OnRoundStarted);
             JanitorServices.Hooks.DeregisterHook<PluginOnPreUpdateDelegate>(OnPreUpdate);
-            foreach (XElement entry in injectedCatalogEntries)
+            foreach (XElement setter in injectedHappinessSetters)
             {
-                entry.Remove();
+                setter.Remove();
             }
-            injectedCatalogEntries.Clear();
+            injectedHappinessSetters.Clear();
             Console.DeregisterCommand("janitorstatus");
             Console.DeregisterCommand(CleanlinessCommand);
-#if CLIENT
-            Console.DeregisterCommand("janitorcatalog");
-#endif
+            Console.DeregisterCommand(CatalogCommand);
+            Console.DeregisterCommand(SqueakyCleanCommand);
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
             DlcBridge.ClearCache();
-            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = RunBetweenJobs = PesticidePsychosis = null;
+            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = null;
         }
 
         private static void RegisterSettings()
@@ -241,8 +350,8 @@ namespace OutpostJanitor
                 "Janitors feed small corpses into the outpost's deconstructor when one has room");
             JanitorChatter = AddSetting("chatter", true,
                 "Janitors comment on their work");
-            RunBetweenJobs = AddSetting("runbetweenjobs", true,
-                "Janitors run to their jobs (they always walk when idle)");
+            HaulAss = AddSetting("haulass", false,
+                "Haul ass: the janitor is always running");
             PesticidePsychosis = AddSetting("pesticidepsychosis", true,
                 "Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)");
 
@@ -284,6 +393,19 @@ namespace OutpostJanitor
             }
         }
 
+        private static string DescribeSqueakyClean(Location location)
+        {
+            if (DlcBridge.GetResourceAmount(location, OutpostUpkeep.SqueakyCleanResource) is not float shiftsLeft)
+            {
+                return "Squeaky Clean: this outpost has no Squeaky Clean counter (is the mod's Content/Economy/JanitorResources.xml loaded?)";
+            }
+            string state = shiftsLeft > 0.0f ? $"active, {shiftsLeft:0} work shift(s) left" : "not active";
+            string setter = DlcBridge.HasHappinessSetter(location, SqueakyCleanLogTag)
+                ? ""
+                : " [the happiness bonus isn't part of this outpost's happiness: it's added when content loads, so reload the campaign]";
+            return $"Squeaky Clean: {state}{setter}";
+        }
+
         private static List<string> GetStatusLines()
         {
 #if SERVER
@@ -291,7 +413,7 @@ namespace OutpostJanitor
 #else
             const string side = "local";
 #endif
-            var lines = DeviceCatalogInjector.DescribeListings().Select(l => $"[Outpost Janitor] ({side}) {l}").ToList();
+            var lines = GetCatalogLines();
             var janitors = Character.CharacterList
                 .Where(c => !c.Removed && c.AIController is HumanAIController)
                 .Select(c => (Character: c, Objective: JanitorObjectiveFactory.TryGetActiveJanitorObjective(c)))
@@ -309,6 +431,10 @@ namespace OutpostJanitor
             {
                 lines.Add($"[Outpost Janitor] ({side}) {station.DescribeProduction()}");
                 lines.Add($"[Outpost Janitor] ({side}) {station.DescribeResourceCategory()}");
+            }
+            if (JanitorStation.Instances.Any() && GameMain.GameSession?.Campaign?.Map?.CurrentLocation is Location location)
+            {
+                lines.Add($"[Outpost Janitor] ({side}) {DescribeSqueakyClean(location)}");
             }
             return lines;
         }

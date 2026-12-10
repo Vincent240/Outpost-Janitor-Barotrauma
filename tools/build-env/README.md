@@ -5,8 +5,8 @@ installed, point `GameDir` at the install folder and you're done.
 
 Without an install (for example in a cloud session), reference assemblies can be built from the game's source,
 which FakeFishGames publishes at https://github.com/FakeFishGames/Barotrauma (the Home & Harbor source is in its
-`DLC/Home & Harbor` folder). Version 1.5.0 of the mod was built against commit
-`d0f6921309e3e172ca9e6113bea8335d5bd35324` (game 1.15.34.x).
+`DLC/Home & Harbor` folder). Version 1.6.1 of the mod was built against commit
+`7a1781da463d2cb955f56aa212e5ae047459745f` (game 1.15.38.1, Home & Harbor 1.29.3.1).
 
 - `LinuxClientRef.csproj` / `LinuxServerRef.csproj`: copies of the game's `LinuxClient.csproj` / `LinuxServer.csproj`,
   changed to compile the stand-ins in `stubs/` (and `stubs_client/` for the client) instead of a few NuGet packages that

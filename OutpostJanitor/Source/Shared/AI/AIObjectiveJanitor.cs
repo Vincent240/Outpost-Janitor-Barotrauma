@@ -14,9 +14,10 @@ namespace OutpostJanitor
     /// then grimy walls, then loose items — and hangs around their station when there's nothing to do. Emergencies (fires, leaks,
     /// intruders) are handled by the game's own autonomous objectives, which outrank the workstation.
     ///
-    /// While on a job the janitor runs: the game makes bots run when the current objective's priority is above
-    /// <see cref="AIObjectiveManager.RunPriority"/>, and the workstation's own priority is far below that, so this objective
-    /// raises its own priority while there's work to do (that value only feeds the walk/run decision).
+    /// The janitor runs only after live scurrywags (or always, with the "haul ass" setting): the game makes bots run when the
+    /// current objective's priority is above <see cref="AIObjectiveManager.RunPriority"/>, and the workstation's own priority is
+    /// far below that, so this objective raises its own priority then (that value only feeds the walk/run decision).
+    /// Everywhere else they walk, 15% faster than normal thanks to the hidden "Janitor on duty" buff (<see cref="MaintainOnDutyBuff"/>).
     /// </summary>
     public sealed class AIObjectiveJanitor : AIObjective
     {
@@ -144,6 +145,25 @@ namespace OutpostJanitor
             return true;
         }
 
+        /// <summary>The hidden "Janitor on duty" affliction (Content/Afflictions/JanitorAfflictions.xml): 15% faster movement.</summary>
+        internal static readonly Identifier OnDutyAffliction = "janitoronduty".ToIdentifier();
+        /// <summary>The buff fades by half a point per second, so it's topped up whenever it drops below this (and is gone 1-2 seconds off duty).</summary>
+        private const float OnDutyRefreshStrength = 0.5f;
+
+        /// <summary>
+        /// Keeps the "Janitor on duty" buff on the janitor while they're working on their duties (whether they're walking or
+        /// running). It wears off by itself shortly after they stop: when they're unassigned, flee, fight a fire and so on.
+        /// Called from the plugin's pre-update hook, on the server or in single player; the game syncs afflictions to clients.
+        /// </summary>
+        internal void MaintainOnDutyBuff()
+        {
+            if (!IsWorking || character.IsDead) { return; }
+            if (!AfflictionPrefab.Prefabs.TryGet(OnDutyAffliction, out AfflictionPrefab? prefab) || prefab == null) { return; }
+            float strength = character.CharacterHealth.GetAffliction(OnDutyAffliction)?.Strength ?? 0.0f;
+            if (strength >= OnDutyRefreshStrength) { return; }
+            character.CharacterHealth.ApplyAffliction(character.AnimController.MainLimb, prefab.Instantiate(prefab.MaxStrength - strength));
+        }
+
         public void ReportMissingPesticide()
         {
             pesticideMissingUntil = Timing.TotalTime + MissingPesticideCooldown;
@@ -183,9 +203,11 @@ namespace OutpostJanitor
                 SortSubObjectives();
             }
 
-            //run while there's a job to do, walk while hanging around the station
-            bool busy = CurrentSubObjective is AIObjective duty && duty != loiter && duty.Priority > 0.0f;
-            Priority = busy && (JanitorPlugin.RunBetweenJobs?.Value ?? true) ? RunningPriority : 0.0f;
+            //run after live scurrywags, walk to everything else (on duty, the janitor walks a bit faster: see MaintainOnDutyBuff);
+            //with the "haul ass" setting on, always run
+            bool chasingPests = CurrentSubObjective == pests && pests.Priority > 0.0f;
+            bool haulAss = JanitorPlugin.HaulAss?.Value ?? false;
+            Priority = chasingPests || haulAss ? RunningPriority : 0.0f;
 
             //stations placed before the pesticide cans existed, or stocked without a sprayer, get them (only does anything once per station)
             stationComponent?.EnsureKits(character);
