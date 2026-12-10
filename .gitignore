@@ -1,6 +1,8 @@
-# build intermediates (the built plugin DLLs in OutpostJanitor/bin are part of the mod and stay tracked)
+# The repository root is the mod folder itself. Files and folders whose names start with a dot (.git, .tools, .claude)
+# aren't uploaded when the mod is published to the Steam Workshop, so development-only files live in dot-folders.
+# Build intermediates (the built plugin DLLs in bin/ are part of the mod and stay tracked):
 obj/
-tools/refdump/bin/
+.tools/refdump/bin/
 *.zip
 .vs/
 .idea/

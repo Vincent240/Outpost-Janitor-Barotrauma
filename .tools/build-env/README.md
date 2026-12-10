@@ -11,10 +11,10 @@ which FakeFishGames publishes at https://github.com/FakeFishGames/Barotrauma (th
 - `LinuxClientRef.csproj` / `LinuxServerRef.csproj`: copies of the game's `LinuxClient.csproj` / `LinuxServer.csproj`,
   changed to compile the stand-ins in `stubs/` (and `stubs_client/` for the client) instead of a few NuGet packages that
   weren't reachable when the mod was first built. Drop them next to the originals
-  (`Barotrauma/BarotraumaClient/`, `Barotrauma/BarotraumaServer/`) and build with `-p:StubsDir=<path to tools/build-env/stubs>`.
+  (`Barotrauma/BarotraumaClient/`, `Barotrauma/BarotraumaServer/`) and build with `-p:StubsDir=<path to .tools/build-env/stubs>`.
   If NuGet is reachable, building the game's own project files works too.
 - Collect `Barotrauma.dll`, `BarotraumaCore.dll`, `DedicatedServer.dll` and the libraries next to them
-  (Farseer, Lidgren, MonoGame, XNATypes, ...) into one folder and pass that folder to `tools/build.sh`.
+  (Farseer, Lidgren, MonoGame, XNATypes, ...) into one folder and pass that folder to `.tools/build.sh`.
 - `../refdump/` is a small tool that lists an assembly's references (handy when a build complains about a missing one).
 
 The stubs are only for compiling; nothing from them is shipped with the mod.

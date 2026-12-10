@@ -11,27 +11,33 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 
 ## Layout
 
-- `OutpostJanitor/`: the mod folder (what goes into `LocalMods` / the Workshop). Keep anything that isn't part of the
-  mod out of it.
-  - `filelist.xml`: content package (modversion), depends on Home & Harbor with `order="Above"` (mod above the DLC in
-    the list = DLC loads first; the list loads bottom to top, and `Below` made the mod load first). Keep `steamworkshopid="3852501511"`:
-    it ties the mod to its Workshop item, so updates publish to the same page.
-  - `PluginInfo.xml`: client and server plugin assemblies (`bin/Client`, `bin/Server`, tracked in git because the mod
-    ships them; rebuild before committing source changes).
-  - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` with a DLC `ResourceGenerator` for production
-    + `JanitorStation` component + 3x2 `ItemContainer` locker + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
-    on `<JanitorStation>`.
-  - `Content/Afflictions/JanitorAfflictions.xml`: `janitoronduty` buff (1.2 speed multiplier), icon `JanitorOnDuty.png`
-    (128x128, user-supplied), default buff colour (strength-based gradient). Strength = seconds left (max 120, -1/s);
-    `MaintainOnDutyBuff` tops it up to max whenever it's faded by >1, so it stays at 99-100% and lingers 120 s off duty.
-  - `Content/Economy/JanitorResources.xml`: `janitorsqueakyclean` counter (DLC `OutpostResources` content type).
-  - `Content/Items/PesticideItems.xml`: the pesticide can (RepairTool that only hurts pests, `PesticideMist`
-    component for the optional psychosis, fabricator recipes incl. refill).
-  - `Content/Orders/JanitorOrders.xml`: hidden `janitorduties` order the workstation gives its dweller.
-  - `Content/Texts/English/JanitorEnglish.xml`: all player-facing text.
-  - `README.md`: player/modder documentation **and the changelog** (section "Changes").
-  - `Source/`: `Client`/`Server` csproj (same shared code, `SERVER`/`CLIENT` defines), `OutpostJanitor.props` (version).
-- `tools/`: `build.sh`, sprite/preview generator scripts (Python + Pillow), `build-env/` (building without a game install).
+The git repository is the mod folder itself (`LocalMods/OutpostJanitor`); every mod in `LocalMods` gets its own repo
+inside its own folder, never one repo for `LocalMods`. Development-only files go in dot-folders (`.git`, `.tools`,
+`.claude`): the game skips names starting with a dot when it publishes to the Workshop (`Workshop.CopyDirectory`).
+A server hosting the mod from `LocalMods` sends players the *whole* folder (`ModSender` -> `SaveUtil.CompressDirectory`,
+dot-folders included), so keep them small.
+
+- `filelist.xml`: content package (modversion), depends on Home & Harbor with `order="Above"` (mod above the DLC in
+  the list = DLC loads first; the list loads bottom to top, and `Below` made the mod load first). Keep `steamworkshopid="3852501511"`:
+  it ties the mod to its Workshop item, so updates publish to the same page.
+- `PluginInfo.xml`: client and server plugin assemblies (`bin/Client`, `bin/Server`, tracked in git because the mod
+  ships them; rebuild before committing source changes).
+- `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` with a DLC `ResourceGenerator` for production
+  + `JanitorStation` component + 3x2 `ItemContainer` locker + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
+  on `<JanitorStation>`.
+- `Content/Afflictions/JanitorAfflictions.xml`: `janitoronduty` buff (1.2 speed multiplier), icon `JanitorOnDuty.png`
+  (128x128, user-supplied), default buff colour (strength-based gradient). Strength = seconds left (max 120, -1/s);
+  `MaintainOnDutyBuff` tops it up to max whenever it's faded by >1, so it stays at 99-100% and lingers 120 s off duty.
+- `Content/Economy/JanitorResources.xml`: `janitorsqueakyclean` counter (DLC `OutpostResources` content type).
+- `Content/Items/PesticideItems.xml`: the pesticide can (RepairTool that only hurts pests, `PesticideMist`
+  component for the optional psychosis, fabricator recipes incl. refill).
+- `Content/Orders/JanitorOrders.xml`: hidden `janitorduties` order the workstation gives its dweller.
+- `Content/Texts/English/JanitorEnglish.xml`: all player-facing text.
+- `README.md`: player/modder documentation **and the changelog** (section "Changes").
+- `Source/`: `Client`/`Server` csproj (same shared code, `SERVER`/`CLIENT` defines), `OutpostJanitor.props` (version).
+- `.tools/`: `build.sh`, sprite/preview generator scripts (Python + Pillow), `build-env/` (building without a game install),
+  `refdump/`, and a README for developers.
+- `.claude/CLAUDE.md`: this file.
 
 ### Source/Shared
 
@@ -61,14 +67,14 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 ## Build
 
 ```
-tools/build.sh "<Barotrauma install or reference-assembly folder>"
+.tools/build.sh "<Barotrauma install or reference-assembly folder>"
 ```
 
-Builds both DLLs into `OutpostJanitor/bin`. No game install in a cloud session: see `tools/build-env/README.md`
+Run from the mod folder; builds both DLLs into `bin/`. No game install in a cloud session: see `.tools/build-env/README.md`
 (game source is public at github.com/FakeFishGames/Barotrauma, including `DLC/Home & Harbor`). Always build **both**
 client and server; check there are no new warnings.
 
-On the user's machine: `tools/build.sh "P:/SteamLibrary/steamapps/common/Barotrauma"` with the .NET 11 SDK (11.0.101; it
+On the user's machine: `.tools/build.sh "P:/SteamLibrary/steamapps/common/Barotrauma"` with the .NET 11 SDK (11.0.101; it
 targets net8.0 by restoring Microsoft.NETCore.App.Ref 8.0 from NuGet). Set `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Since 1.15.38 the
 game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (newer than the net8.0 ref pack: CS1705), so
 `OutpostJanitor.props` references the game's own copies (when present in GameDir). 1.6.1 is the first SDK build done here;
@@ -77,11 +83,11 @@ game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (new
 
 ## Releasing (the user's routine)
 
-- Bump the version in **both** `OutpostJanitor/filelist.xml` (`modversion`) and `OutpostJanitor/Source/OutpostJanitor.props`
-  (`<Version>`), rebuild, and add an entry at the top of "Changes" in `OutpostJanitor/README.md`.
+- Bump the version in **both** `filelist.xml` (`modversion`) and `Source/OutpostJanitor.props`
+  (`<Version>`), rebuild, and add an entry at the top of "Changes" in `README.md`.
 - Bug fixes: patch version; features: minor version. Don't renumber a version the user may already have published.
 - The user wants Workshop change notes in **Steam BBCode** (`[h2]`, `[b]`, `[list][*]`), short.
-- Deliverable for the user is usually a zip of the `OutpostJanitor/` folder (without `obj/`).
+- Deliverable for the user is usually a zip of the mod folder (without `obj/` and the dot-folders).
 
 ## Facts learned the hard way
 
