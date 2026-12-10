@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Afflictions>
   <!--
-    "Janitor on duty": 15% faster movement while the janitor works on their duties (they walk to everything but live
-    scurrywags). Hidden: no icon, not shown by health scanners, nothing to treat. The mod tops it up while the janitor is
-    working; it fades by half a point per second, so it's gone a second or two after they stop.
+    "Janitor on duty": 20% faster movement while the janitor works on their duties (they walk to everything but live
+    scurrywags). Shown with its own icon (in the usual buff colour) in the character's health interface and by health
+    scanners; nothing to treat.
+    The strength is the seconds left: it fades by one point per second. The mod keeps it at full strength (120) while the
+    janitor is working, so it lingers for 120 seconds after they stop (or get interrupted).
   -->
   <Affliction
     identifier="janitoronduty"
@@ -11,14 +13,14 @@
     isbuff="true"
     limbspecific="false"
     indicatorlimb="Torso"
-    maxstrength="1"
-    showiconthreshold="1000"
-    showinhealthscannerthreshold="1000"
+    maxstrength="120"
+    showiconthreshold="0.01"
+    showinhealthscannerthreshold="0.01"
     treatmentthreshold="1000">
-    <Effect minstrength="0" maxstrength="1"
-      strengthchange="-0.5"
-      minspeedmultiplier="1.15"
-      maxspeedmultiplier="1.15" />
-    <icon texture="Content/UI/MainIconsAtlas.png" sourcerect="128,896,128,128" color="214,178,52,255" origin="0,0" />
+    <Effect minstrength="0" maxstrength="120"
+      strengthchange="-1"
+      minspeedmultiplier="1.2"
+      maxspeedmultiplier="1.2" />
+    <icon texture="%ModDir%/Content/Afflictions/JanitorOnDuty.png" sourcerect="0,0,128,128" origin="0,0" />
   </Affliction>
 </Afflictions>

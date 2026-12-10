@@ -8,7 +8,7 @@
   <janitor.jobtitle>Janitor</janitor.jobtitle>
   <janitor.economylog.squeakyclean>[change]: Squeaky Clean! The janitor keeps the outpost spotless.</janitor.economylog.squeakyclean>
   <afflictionname.janitoronduty>Janitor on duty</afflictionname.janitoronduty>
-  <afflictiondescription.janitoronduty>Moves 15% faster while working on janitor duties.</afflictiondescription.janitoronduty>
+  <afflictiondescription.janitoronduty>Moves 20% faster while working on janitor duties.</afflictiondescription.janitoronduty>
   <ordername.janitorduties>Janitor Duties</ordername.janitorduties>
 
   <janitor.setting.disposehumancorpses>Janitors dispose of dead hostile humans (pirates, raiders)</janitor.setting.disposehumancorpses>

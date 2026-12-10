@@ -8,7 +8,7 @@ A companion mod for **Barotrauma: Home & Harbor**. It adds a **Janitor's Station
 4. **Sprays grime off the walls** with a sprayer and ethanol: the grime outposts build up over time, plus blood, oil and other splatter. Clean rooms are less likely to get their vents infested in the first place. While the janitor sprays, every wall within **5 meters** of them gets cleaned, wherever they're aiming, so a room only takes a few stops. When the sprayer runs dry, they reload it with a fresh bottle of ethanol (from the station's locker first).
 5. **Tidies loose items** into the right cabinets and storage containers. This uses the game's own "clean up items" behaviour and only touches the outpost, never docked subs.
 
-The janitor only runs after live scurrywags. Everything else they walk to, but 15% faster than normal while on duty (a hidden "Janitor on duty" buff). Turn on **Haul ass** in the settings and they run everywhere. When everything is clean, they throw out their empties (spent pesticide cans and empty ethanol bottles) into the nearest trash can or idle deconstructor, then hang around the station. Fires, leaks, intruders and other emergencies still take priority, through the game's normal AI.
+The janitor only runs after live scurrywags. Everything else they walk to, but 20% faster than normal while on duty (the "Janitor on duty" buff, shown with its own icon in their health interface and by health scanners). The buff lingers for 2 minutes after they stop working. Turn on **Haul ass** in the settings and they run everywhere. When everything is clean, they throw out their empties (spent pesticide cans and empty ethanol bottles) into the nearest trash can or idle deconstructor, then hang around the station. Fires, leaks, intruders and other emergencies still take priority, through the game's normal AI.
 
 ## Requirements
 
@@ -43,13 +43,14 @@ Players can use it too: hold aim and fire, like a welding tool. The spray looks 
 
 ### Commands
 
-Type `janitorcleanliness` in the debug console (F3) to see how close each room of the outpost you're in (and any docked sub) is to getting its vents infested. For each room it shows the dirt level against the limit Home & Harbor uses, how many vents it has, and whether they're infested. Add `all` to list clean rooms too.
+Type these in the debug console (F3). In multiplayer they need console permission: the host has it, other players need it granted.
+
+- **`janitortest`**: checks that the mod is installed and working: its version, that the Janitor's Station is in the device catalog (and where, in each catalog that exists right now), the stations here and whether they're listed in the Resources tab, and the outpost's Squeaky Clean buff. It ends with "All good" or the number of problems. In multiplayer it checks your game and asks the server to check too; the server answers in the chat, and the catalog positions on both sides must match. If your game says you're not permitted to use it, or the server says it doesn't know it, the server isn't running the mod.
+- **`janitorcleanliness`**: says whether the outpost and your submarine are dirty enough for their vents to get infested. `janitorcleanliness outpost` or `janitorcleanliness submarine` lists the dirty rooms of that one, with each room's dirt against the limit, its vents and whether they're infested.
+- **`janitorstatus`**: shows what each janitor is doing. In multiplayer the server answers in the chat, because the janitors' AI runs there.
+- **`janitorsqueakyclean [shifts]`** (cheat: type `enablecheats` first): gives the outpost you're at the Squeaky Clean buff for 8 work shifts, or that many (`0` ends it), and tells you the outpost's happiness, to test the buff. In multiplayer the server applies it and sends it to everyone.
 
 How Home & Harbor decides: when you arrive at your own outpost after work shifts have passed, each vent gets one roll. A room's dirt is its average wall grime plus 0.05 per splatter (blood, oil, up to +0.5). A room with a workstation or furniture needs a dirt of **0.5** before its vents can be infested; an empty room only **0.2**. Past that, the chance is (shifts away ÷ 5) × dirt, halved in furnished rooms. Vents in wet rooms (airlocks, flooded rooms) can't be infested. At most 1 vent is infested at once in an outpost with 4–10 modules, 2 with 11 or more, and none with 3 or fewer.
-
-Type `janitorstatus` in the debug console (F3) to see where the station is in each device catalog that exists right now and what each janitor is doing. In multiplayer, the command goes to the server, which answers in the chat, because the janitors' AI runs on the server. If the server answers that it doesn't know the command, the mod isn't running on the server. `janitorcatalog` shows your own game's copy of the catalog for comparison: the position numbers must match the server's.
-
-To test **Squeaky Clean**, type `enablecheats`, then `janitorsqueakyclean` at your outpost: it gives the outpost the buff for 8 work shifts (or `janitorsqueakyclean 3` for 3, `janitorsqueakyclean 0` to end it) and tells you the outpost's happiness, and the buff should appear in the happiness breakdown. In multiplayer the server applies it and sends it to everyone. These commands need console permission in multiplayer: the host has it, other players need it granted.
 
 ## Settings
 
@@ -90,7 +91,7 @@ Production is the `<ResourceGenerator>` in the station's `<WorkstationComponent>
 - Bodies get a 30-second grace period, and the janitor never touches crew members or the outpost's own people.
 - Only empty, idle deconstructors are used (for bodies and empties), so starting one never takes apart something the crew put in it. A deconstructed pesticide can gives back its aluminium.
 - If there's no trash can or free deconstructor, the janitor keeps the empties and tries again later.
-- `janitorstatus` also says where the station is listed in the Resources tab. If it can't find the resource named in `ResourceCategory`, it lists the outpost resources there are.
+- `janitortest` also says where the station is listed in the Resources tab. If it can't find the resource named in `ResourceCategory`, it lists the outpost resources there are.
 
 ## How it works (for modders)
 
@@ -104,7 +105,7 @@ A few points that differ from a pure content mod:
 - **Worked shifts:** the station saves the campaign's work-shift count and whether it was manned each time it's checked, and when you come back, counts the shifts in between as worked if it was manned when you left. Dwellers can only be reassigned while you're there, so that's exact.
 - **`janitorcleanliness`** reimplements Home & Harbor's own infestation check (OutpostBuilder.InfestVents) read-only, so the numbers match what the game rolls against.
 - **Running:** the game makes bots run only when their current objective's priority is above 50, and a workstation's order sits far below that. While the janitor goes after live scurrywags (or always, with Haul ass), their objective reports a priority just above that line. That value only affects walking vs. running, not what the janitor chooses to do.
-- **Janitor on duty:** a hidden affliction (`Content/Afflictions/JanitorAfflictions.xml`, a 1.15 speed multiplier with no icon) that the plugin keeps topped up while the janitor works on their duties. It fades by itself a second or two after they stop.
+- **Janitor on duty:** an affliction (`Content/Afflictions/JanitorAfflictions.xml`, a 1.2 speed multiplier with the icon `Content/Afflictions/JanitorOnDuty.png`, in the usual buff colour). Its strength is the seconds it has left (max 120, fading one per second); the plugin keeps it at full strength while the janitor works on their duties, so it stays steady instead of flickering, and wears off 2 minutes after they stop.
 - **The psychosis side effect** is a small item component on the can (`PesticideMist`), because a status effect can't be switched by a setting. While the can is used, it traces the spray's path the same way the game aims it (from the nozzle, along the can, as far as it reaches, stopping at walls) and doses anyone in it, on the server or in single player. Its strength, cap and width are attributes in the can's XML.
 - **Pesticide is plain item XML** (`Content/Items/PesticideItems.xml`): a repair tool whose status effects only apply to pests, and whose own condition is the amount of pesticide left. The refill is a second fabricator recipe that takes a used can. The janitor sprays it like any player would. If a scurrywag keeps dodging the spray while in plain view, the janitor's hits are applied directly at the sprayer's rate, as with the vents below.
 - **Vents are cleared by the tool's normal hit logic** (the pesticide can's spray or a welding tool's beam): the vent loses infestation in proportion to the tool's fire damage. If the spray keeps missing the vent for a few seconds, the infestation is worn down directly at the same rate instead.
@@ -123,6 +124,12 @@ dotnet build Source/Server/OutpostJanitorServer.csproj -c Release -p:GameDir="<p
 The server project references `DedicatedServer.dll`, which is in the game folder next to `Barotrauma.dll`. One client DLL works on Windows, Linux and macOS.
 
 ## Changes
+
+**1.6.4:** Tidied up the console commands. New `janitortest` checks that the mod is installed and the station is in the device catalog (in your game and on the server); it replaces `janitorcatalog`. `janitorcleanliness` now sums up whether the outpost and your submarine are dirty enough to get infested, and `janitorcleanliness outpost` / `submarine` lists the dirty rooms. `janitorstatus` only shows what each janitor is doing.
+
+**1.6.3:** The "Janitor on duty" icon uses the same colour as other buffs, and the buff stays at full strength while the janitor works and lingers for 2 minutes after they stop, instead of jumping between 0 and 100%.
+
+**1.6.2:** "Janitor on duty" is now a visible buff with its own icon (in the janitor's health interface and on health scanners), and makes the janitor 20% faster instead of 15%.
 
 **1.6.1:** Updated for Barotrauma 1.15.38.1 and Home & Harbor 1.29.3. The station now lists itself in the device catalog the way the patch allows mods to (a `CatalogItem` in its own XML), instead of the mod adding it to the catalog at runtime, which ends the station turning into the Mechanic's Workstation in multiplayer for good. Production now pauses while the outpost has 8 or more pesticide cans, like the DLC's own workstations since the patch. `janitorcleanliness` follows the patch's new vent rules (no infestations in wet rooms, at most 0–2 infested vents depending on the outpost's size). Needs the patched game. New cheat command `janitorsqueakyclean [shifts]` to test the Squeaky Clean buff. Fixed `janitorcatalog` being refused in multiplayer ("not permitted"): the server didn't know the command, and a client may only run commands the server knows.
 

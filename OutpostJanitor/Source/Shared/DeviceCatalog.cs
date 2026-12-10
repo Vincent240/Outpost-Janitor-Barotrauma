@@ -18,7 +18,7 @@ namespace OutpostJanitor
     /// refer to catalog entries by their position in the list. (Before 1.29.3 this mod added the entry to the catalog's XML at
     /// runtime, which could leave a catalog created earlier without it on one side and make purchases place the wrong item.)
     ///
-    /// This class only checks and reports; it never changes a catalog.
+    /// This class only checks and reports (for janitortest); it never changes a catalog.
     /// </summary>
     internal static class DeviceCatalog
     {
@@ -122,29 +122,26 @@ namespace OutpostJanitor
         }
 
         /// <summary>
-        /// Where the janitor stations are listed: whether the DLC lists them, and their position in each catalog that exists right
-        /// now. Multiplayer purchases refer to catalog entries by position, so the game and the server must report the same thing.
+        /// The Janitor's Station's position in each device catalog that exists right now (Problem: a catalog without it).
+        /// Multiplayer purchases refer to catalog entries by position, so the game and the server must report the same thing.
         /// </summary>
-        public static IEnumerable<string> DescribeListings()
+        public static List<(string Text, bool Problem)> DescribeLiveCatalogs()
         {
+            var lines = new List<(string Text, bool Problem)>();
             var stationIds = GetStationIds();
-            if (!IsListed(out string problem)) { yield return problem; }
-
-            bool any = false;
             foreach (ItemPrefab catalogPrefab in GetCatalogPrefabs())
             {
                 foreach (ItemComponent catalog in GetLiveCatalogs(catalogPrefab))
                 {
                     var live = GetLiveListing(catalog);
                     if (live == null) { continue; }
-                    any = true;
                     var positions = live.Select((id, i) => (id, i)).Where(t => stationIds.Contains(t.id)).Select(t => (t.i + 1).ToString()).ToList();
-                    yield return positions.Any()
-                        ? $"{catalogPrefab.Identifier} #{catalog.Item.ID}: Janitor's Station at position {string.Join(", ", positions)} of {live.Count}"
-                        : $"{catalogPrefab.Identifier} #{catalog.Item.ID}: NO Janitor's Station ({live.Count} items)";
+                    lines.Add(positions.Any()
+                        ? ($"{catalogPrefab.Name} #{catalog.Item.ID}: Janitor's Station at position {string.Join(", ", positions)} of {live.Count}", false)
+                        : ($"{catalogPrefab.Name} #{catalog.Item.ID}: NO Janitor's Station ({live.Count} items)", true));
                 }
             }
-            if (!any) { yield return "no catalogs exist right now (pick one up to check it)"; }
+            return lines;
         }
     }
 }

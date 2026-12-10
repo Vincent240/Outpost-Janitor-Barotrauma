@@ -3,7 +3,7 @@
 A Barotrauma **code mod** (C# plugin + content XML) for the **Home & Harbor** DLC. It adds a Janitor's Station
 workstation: the dweller assigned to it becomes the outpost's janitor and kills scurrywags, clears infested vents,
 disposes of corpses, scrubs grime off walls and tidies items. The janitor runs only after live pests (walks elsewhere, with
-a hidden 15% speed buff). The station produces pesticide cans into Basic Supplies each work shift (DLC ResourceGenerator),
+a visible 20% "Janitor on duty" speed buff). The station produces pesticide cans into Basic Supplies each work shift (DLC ResourceGenerator),
 takes away half the dirt the outpost gets while the player is away, and can earn the outpost the "Squeaky Clean" happiness buff.
 
 The user plays and **hosts multiplayer** (campaign on their own server), publishes the mod on the Steam Workshop, and
@@ -21,7 +21,9 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
   - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` with a DLC `ResourceGenerator` for production
     + `JanitorStation` component + 3x2 `ItemContainer` locker + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
     on `<JanitorStation>`.
-  - `Content/Afflictions/JanitorAfflictions.xml`: hidden `janitoronduty` buff (1.15 speed multiplier).
+  - `Content/Afflictions/JanitorAfflictions.xml`: `janitoronduty` buff (1.2 speed multiplier), icon `JanitorOnDuty.png`
+    (128x128, user-supplied), default buff colour (strength-based gradient). Strength = seconds left (max 120, -1/s);
+    `MaintainOnDutyBuff` tops it up to max whenever it's faded by >1, so it stays at 99-100% and lingers 120 s off duty.
   - `Content/Economy/JanitorResources.xml`: `janitorsqueakyclean` counter (DLC `OutpostResources` content type).
   - `Content/Items/PesticideItems.xml`: the pesticide can (RepairTool that only hurts pests, `PesticideMist`
     component for the optional psychosis, fabricator recipes incl. refill).
@@ -34,9 +36,13 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 ### Source/Shared
 
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
-  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands `janitorstatus` (relayed to the
-  server), `janitorcatalog`, `janitorcleanliness`, `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the
-  DLC's `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
+  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands (`RegisterCommands`, all registered
+  on both sides): `janitortest` (`JanitorTest.cs`; runs locally and, as an MP client, also `SendConsoleCommand`s it to the
+  server, which answers in chat), `janitorstatus` (janitors only; relayed to the server), `janitorcleanliness
+  [outpost|submarine]` (local), `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the DLC's
+  `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
+- `JanitorTest.cs`: `janitortest`: DLL vs content version, station/buff content loaded, catalog listing (`DeviceCatalog`),
+  live catalog positions, stations' Resources-tab listing, Squeaky Clean state and setter.
 - `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
   only delivers cans banked by pre-1.6 versions), Resources-tab category, records the outpost's walls in `OnMapLoaded`,
   `WorkstationHelper` (reflection on the DLC workstation).
@@ -44,7 +50,8 @@ tests in game themselves. Nothing has been tested in game by Claude; treat behav
 - `DlcBridge.cs`: reflection into the DLC's economy (outpost data, resource amounts, resource prefabs, the happiness
   setter injected for Squeaky Clean, `ResourceUIIdentifier`).
 - `DeviceCatalog.cs`: read-only check/report of the station's device catalog entry (the DLC adds it from the item's `CatalogItem`).
-- `CleanlinessReport.cs`: `janitorcleanliness`, a read-only copy of the DLC's infestation check.
+- `CleanlinessReport.cs`: `janitorcleanliness`, a read-only copy of the DLC's infestation check (summary of outpost and
+  submarine; `outpost`/`submarine` lists dirty rooms).
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
 - `PesticideMist.cs`: psychosis for people in the spray's path.
@@ -88,6 +95,8 @@ Game / plugin API
 - Status effects: `UseTarget` conditionals are checked per target, but `NearbyCharacters` conditionals pass if *any*
   target matches, so use `targets=` to filter. `TargetSelf` conditionals only work for attacks.
 - Bots run only when their objective's priority is >= 50; AI inputs are cleared every update.
+- `ApplyAffliction` adds to an existing affliction's strength (capped at its max), scaled by 100 / MaxVitality and by
+  resistances, so to top a buff up, apply its full max strength rather than exactly what's missing.
 - MP console commands: a client refuses any command it knows unless the server granted it (`HasConsoleCommandPermission`;
   the host/owner gets every command the *server* has registered). So a client-only command (`DoNotRelayToServer`) must
   also be registered on the server, or it's "not permitted" even for the host. Unknown commands are relayed to the server.
@@ -142,7 +151,9 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
-- 1.6.1 is untested in game: `janitorsqueakyclean`, `janitorcatalog` in MP after registering it on the server, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),
+- 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.
+- 1.6.4 is untested in game: the reworked commands (`janitortest` asking the server via `SendConsoleCommand`).
+- 1.6.1 is untested in game: `janitorsqueakyclean`, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),
   `MaxItemCount="8"` on the station's production.
 - 1.6.0 is untested in game: a mod's filelist using the DLC's `OutpostResources` type, the injected happiness setter
   showing as "Squeaky Clean", cans spawning in the station locker via `PreferredContainer`, the speed buff on bots,

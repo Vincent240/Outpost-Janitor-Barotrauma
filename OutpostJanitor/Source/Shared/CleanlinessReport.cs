@@ -9,15 +9,16 @@ using Microsoft.Xna.Framework;
 namespace OutpostJanitor
 {
     /// <summary>
-    /// The "janitorcleanliness" command: how close each room of an outpost (and the subs docked to it) is to getting its vents
-    /// infested, using the same rules as Home &amp; Harbor.
+    /// The "janitorcleanliness" command: are the outpost and your submarine dirty enough for their vents to get infested,
+    /// using the same rules as Home &amp; Harbor? Without arguments it sums up both; "outpost" or "submarine" lists the dirty
+    /// rooms of that one.
     ///
     /// How the DLC does it: when you arrive at your own outpost after work shifts have passed, each vent that can be infested
-    /// is checked once. The room's dirt is the average wall grime plus 0.05 per splatter decal (up to 10 decals, so +0.5 at most).
-    /// Rooms with a workstation or furniture need a dirt of 0.5 before anything can happen; empty rooms only 0.2. Past that, the
-    /// chance is (shifts away / 5) × dirt, halved in furnished rooms. Vents in wet rooms (airlocks, flooded rooms) can't be
-    /// infested. At most 1 vent can be infested at once in an outpost of 4-10 modules, 2 with 11 or more, none with 3 or fewer
-    /// (since Home &amp; Harbor 1.29.3). Docked subs are checked along with the outpost.
+    /// (in the outpost and in the subs docked to it) is checked once. The room's dirt is the average wall grime plus 0.05 per
+    /// splatter decal (up to 10 decals, so +0.5 at most). Rooms with a workstation or furniture need a dirt of 0.5 before
+    /// anything can happen; empty rooms only 0.2. Past that, the chance is (shifts away / 5) × dirt, halved in furnished rooms.
+    /// Vents in wet rooms (airlocks, flooded rooms) can't be infested. At most 1 vent (outpost and docked subs together) can be
+    /// infested at once with 4-10 outpost modules, 2 with 11 or more, none with 3 or fewer (since Home &amp; Harbor 1.29.3).
     /// </summary>
     internal static class CleanlinessReport
     {
@@ -34,23 +35,95 @@ namespace OutpostJanitor
         {
             public float Limit => Furnished ? MinDirtinessFurnishedRoom : MinDirtinessEmptyRoom;
             public bool CanGetInfested => Dirt >= Limit && Vents.Any(v => VentHelper.GetVent(v) is ItemComponent c && CanBeInfested(c));
+            public bool IsInfested => Vents.Any(v => VentHelper.GetVent(v) is ItemComponent c && VentHelper.IsInfested(c));
+            /// <summary>Worth listing: infested, or a room with vents at half its limit or more.</summary>
+            public bool IsDirty => IsInfested || (Vents.Count > 0 && Dirt >= Limit * 0.5f);
             public float ChanceAfterReferenceShifts => Math.Clamp(ReferenceShiftsAway / 5.0f * Dirt * (Furnished ? FurnishedRoomChanceMultiplier : 1.0f), 0.0f, 1.0f);
         }
 
-        /// <param name="args">"all" also lists clean rooms and rooms without vents.</param>
+        /// <summary>The rooms of one outpost or submarine (with the parts docked to it that belong to it).</summary>
+        private sealed record Group(string Name, List<RoomInfo> Rooms)
+        {
+            public int Vents => Rooms.Sum(r => r.Vents.Count);
+            public int InfestedVents => Rooms.Sum(r => r.Vents.Count(v => VentHelper.GetVent(v) is ItemComponent c && VentHelper.IsInfested(c)));
+            public int RoomsAtRisk => Rooms.Count(r => r.CanGetInfested && !r.IsInfested);
+        }
+
+        /// <param name="args">Nothing for a summary; "outpost" or "submarine" (or "sub") for the dirty rooms of that one.</param>
         public static List<Line> Build(string[] args, Character? viewer)
         {
-            bool listAll = args.Any(a => a.Equals("all", StringComparison.OrdinalIgnoreCase));
             var lines = new List<Line>();
-
-            Submarine? outpost = FindOutpost(viewer);
-            if (outpost == null)
+            string? detail = args.FirstOrDefault()?.ToLowerInvariant();
+            if (detail is "sub") { detail = "submarine"; }
+            if (detail != null && detail is not ("outpost" or "submarine"))
             {
-                lines.Add(new Line("[Outpost Janitor] No outpost or submarine to check: use this while in a round.", Color.Orange));
+                lines.Add(new Line($"[Outpost Janitor] Unknown option \"{args[0]}\". Use \"janitorcleanliness\", \"janitorcleanliness outpost\" or \"janitorcleanliness submarine\".", Color.Orange));
                 return lines;
             }
 
-            var subs = new[] { outpost }.Concat(outpost.GetConnectedSubs()).Distinct().ToList();
+            Submarine? outpost = FindOutpost(viewer);
+            Submarine? submarine = FindSubmarine(viewer);
+            if (outpost == null && submarine == null)
+            {
+                lines.Add(new Line("[Outpost Janitor] Nothing to check: use this while in a round.", Color.Orange));
+                return lines;
+            }
+            Group? outpostGroup = outpost == null ? null : BuildGroup(outpost, sub => sub.Info.IsOutpost);
+            Group? subGroup = submarine == null ? null : BuildGroup(submarine, sub => !sub.Info.IsOutpost);
+
+            if (detail == null)
+            {
+                lines.Add(new Line("[Outpost Janitor] Cleanliness (vents get infested when you arrive at your own outpost after work shifts have passed):", Color.White));
+                if (outpostGroup != null)
+                {
+                    lines.Add(Summarize(outpostGroup));
+                    int infestedTotal = outpostGroup.InfestedVents + (IsDockedTo(submarine, outpost) ? subGroup?.InfestedVents ?? 0 : 0);
+                    int cap = MaxInfestedVents(outpost!.OutpostModules.Count);
+                    if (outpost.OutpostModules.Any())
+                    {
+                        lines.Add(new Line($"  The game infests at most {cap} vent(s) at a time in an outpost of {outpost.OutpostModules.Count} module(s), docked subs included" +
+                            (infestedTotal >= cap ? ": the cap is reached, so no new vents get infested until these are cleared." : "."), Color.LightGray));
+                    }
+                }
+                else
+                {
+                    lines.Add(new Line("  Outpost: none here.", Color.LightGray));
+                }
+                if (subGroup != null)
+                {
+                    lines.Add(Summarize(subGroup));
+                    if (!IsDockedTo(submarine, outpost))
+                    {
+                        lines.Add(new Line("  (Your submarine's vents are only rolled for while it's docked at your own outpost.)", Color.LightGray));
+                    }
+                }
+                lines.Add(new Line("  Use \"janitorcleanliness outpost\" or \"janitorcleanliness submarine\" to see which rooms are dirty.", Color.Gray));
+                return lines;
+            }
+
+            Group? group = detail == "outpost" ? outpostGroup : subGroup;
+            if (group == null)
+            {
+                lines.Add(new Line($"[Outpost Janitor] There's no {detail} here to check.", Color.Orange));
+                return lines;
+            }
+            lines.Add(Summarize(group, prefix: "[Outpost Janitor] "));
+            lines.Add(new Line("  Limit: 0.50 in rooms with a workstation or furniture, 0.20 in empty rooms.", Color.LightGray));
+            var dirty = group.Rooms.Where(r => r.IsDirty).ToList();
+            foreach (RoomInfo room in dirty)
+            {
+                lines.Add(DescribeRoom(room));
+            }
+            if (dirty.Count == 0)
+            {
+                lines.Add(new Line("  No dirty rooms: every room with a vent is well under half its limit.", Color.LightGreen));
+            }
+            return lines;
+        }
+
+        private static Group BuildGroup(Submarine root, Func<Submarine, bool> belongs)
+        {
+            var subs = new[] { root }.Concat(root.GetConnectedSubs().Where(belongs)).Distinct().ToList();
             var items = subs.SelectMany(s => s.GetItems(alsoFromConnectedSubs: false)).Where(it => !it.Removed).ToList();
 
             var furnished = new HashSet<Hull>();
@@ -71,50 +144,30 @@ namespace OutpostJanitor
                     return new RoomInfo(h, grime + splatter, grime, splatter, furnished.Contains(h),
                         ventsByHull.TryGetValue(h, out var vents) ? vents : new List<Item>());
                 })
-                .OrderByDescending(r => r.Vents.Count > 0)
+                .OrderByDescending(r => r.IsInfested)
                 .ThenByDescending(r => r.Dirt / r.Limit)
                 .ToList();
-
-            var allVents = ventsByHull.Values.SelectMany(v => v).ToList();
-            int infested = allVents.Count(v => VentHelper.GetVent(v) is ItemComponent c && VentHelper.IsInfested(c));
-            int maxInfested = MaxInfestedVents(outpost.OutpostModules.Count);
-            int atRisk = rooms.Count(r => r.CanGetInfested);
-
-            string outpostName = outpost.Info.DisplayName.Value;
-            string where = subs.Count > 1 ? $"{outpostName} (+ {subs.Count - 1} docked)" : outpostName;
-            lines.Add(new Line($"[Outpost Janitor] Cleanliness of {where}:", Color.White));
-            Color summaryColor = infested > 0 ? InfestedColor : atRisk > 0 ? Color.Orange : Color.LightGreen;
-            string cap = outpost.OutpostModules.Any()
-                ? $"{infested} of {allVents.Count} vent(s) infested; the game infests at most {maxInfested} at a time with {outpost.OutpostModules.Count} module(s)."
-                : $"{infested} of {allVents.Count} vent(s) infested.";
-            lines.Add(new Line($"  {cap} {atRisk} room(s) dirty enough to get infested.", summaryColor));
-            if (outpost.OutpostModules.Any() && infested >= maxInfested)
-            {
-                lines.Add(new Line("  The cap is reached: no new vents get infested until some of these are cleared.", Color.Orange));
-            }
-            lines.Add(new Line("  Vents are only rolled for when you arrive after work shifts have passed. Limit: 0.50 in rooms with a workstation or furniture, 0.20 in empty rooms.", Color.LightGray));
-
-            int shown = 0;
-            foreach (RoomInfo room in rooms)
-            {
-                bool hasVents = room.Vents.Count > 0;
-                if (!listAll && (!hasVents || room.Dirt < room.Limit * 0.5f) && !room.Vents.Any(v => VentHelper.GetVent(v) is ItemComponent c && VentHelper.IsInfested(c)))
-                {
-                    continue;
-                }
-                shown++;
-                lines.Add(DescribeRoom(room));
-            }
-            if (shown == 0)
-            {
-                lines.Add(new Line("  Every room with a vent is well under half its limit. Spotless.", Color.LightGreen));
-            }
-            if (!listAll)
-            {
-                lines.Add(new Line("  (Rooms well under their limit and rooms without vents are hidden; use \"janitorcleanliness all\" to list everything.)", Color.Gray));
-            }
-            return lines;
+            return new Group(root.Info.DisplayName.Value, rooms);
         }
+
+        private static Line Summarize(Group group, string prefix = "  ")
+        {
+            if (group.InfestedVents > 0)
+            {
+                return new Line($"{prefix}{group.Name}: INFESTED ({group.InfestedVents} of {group.Vents} vent(s)), and {group.RoomsAtRisk} more room(s) dirty enough to get infested.", InfestedColor);
+            }
+            if (group.RoomsAtRisk > 0)
+            {
+                return new Line($"{prefix}{group.Name}: dirty enough to get infested, {group.RoomsAtRisk} room(s) over the limit ({group.Vents} vent(s)).", Color.Orange);
+            }
+            int close = group.Rooms.Count(r => r.Vents.Count > 0 && r.Dirt >= r.Limit * 0.75f);
+            return close > 0
+                ? new Line($"{prefix}{group.Name}: clean enough, but {close} room(s) getting close to the limit ({group.Vents} vent(s)).", Color.Yellow)
+                : new Line($"{prefix}{group.Name}: clean, no room is dirty enough to get infested ({group.Vents} vent(s)).", Color.LightGreen);
+        }
+
+        private static bool IsDockedTo(Submarine? submarine, Submarine? outpost)
+            => submarine != null && outpost != null && submarine.GetConnectedSubs().Contains(outpost);
 
         private static readonly Color InfestedColor = new Color(255, 90, 80);
 
@@ -180,9 +233,14 @@ namespace OutpostJanitor
                 if (viewerSub.Info.IsOutpost) { return viewerSub; }
                 if (viewerSub.GetConnectedSubs().FirstOrDefault(s => s.Info.IsOutpost) is Submarine docked) { return docked; }
             }
-            if (Level.Loaded?.StartOutpost is Submarine start) { return start; }
-            if (Level.Loaded?.EndOutpost is Submarine end) { return end; }
-            return viewerSub ?? Submarine.MainSub;
+            return Level.Loaded?.StartOutpost ?? Level.Loaded?.EndOutpost;
+        }
+
+        /// <summary>Your submarine: the one the viewer is in, if it isn't an outpost, or the main submarine.</summary>
+        private static Submarine? FindSubmarine(Character? viewer)
+        {
+            if (viewer?.Submarine is Submarine viewerSub && viewerSub.Info.IsPlayer) { return viewerSub; }
+            return Submarine.MainSub;
         }
 
         private static bool IsWorkstation(Item item)

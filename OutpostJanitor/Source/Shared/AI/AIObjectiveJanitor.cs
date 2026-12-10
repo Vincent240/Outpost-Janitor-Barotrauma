@@ -17,7 +17,7 @@ namespace OutpostJanitor
     /// The janitor runs only after live scurrywags (or always, with the "haul ass" setting): the game makes bots run when the
     /// current objective's priority is above <see cref="AIObjectiveManager.RunPriority"/>, and the workstation's own priority is
     /// far below that, so this objective raises its own priority then (that value only feeds the walk/run decision).
-    /// Everywhere else they walk, 15% faster than normal thanks to the hidden "Janitor on duty" buff (<see cref="MaintainOnDutyBuff"/>).
+    /// Everywhere else they walk, 20% faster than normal thanks to the "Janitor on duty" buff (<see cref="MaintainOnDutyBuff"/>).
     /// </summary>
     public sealed class AIObjectiveJanitor : AIObjective
     {
@@ -145,14 +145,18 @@ namespace OutpostJanitor
             return true;
         }
 
-        /// <summary>The hidden "Janitor on duty" affliction (Content/Afflictions/JanitorAfflictions.xml): 15% faster movement.</summary>
+        /// <summary>The "Janitor on duty" affliction (Content/Afflictions/JanitorAfflictions.xml): 20% faster movement, shown with its own icon.</summary>
         internal static readonly Identifier OnDutyAffliction = "janitoronduty".ToIdentifier();
-        /// <summary>The buff fades by half a point per second, so it's topped up whenever it drops below this (and is gone 1-2 seconds off duty).</summary>
-        private const float OnDutyRefreshStrength = 0.5f;
+        /// <summary>
+        /// The buff's strength is the seconds it has left: it fades by one point per second from its max strength (120). While the
+        /// janitor works it's topped up whenever it has faded by more than this, so it stays at 99-100% instead of jumping between
+        /// 0 and 100, and it lingers for its full duration after they stop.
+        /// </summary>
+        private const float OnDutyRefreshMargin = 1.0f;
 
         /// <summary>
-        /// Keeps the "Janitor on duty" buff on the janitor while they're working on their duties (whether they're walking or
-        /// running). It wears off by itself shortly after they stop: when they're unassigned, flee, fight a fire and so on.
+        /// Keeps the "Janitor on duty" buff at full strength while the janitor is working on their duties (whether they're walking
+        /// or running). It wears off by itself 120 seconds after they stop: when they're unassigned, flee, fight a fire and so on.
         /// Called from the plugin's pre-update hook, on the server or in single player; the game syncs afflictions to clients.
         /// </summary>
         internal void MaintainOnDutyBuff()
@@ -160,8 +164,10 @@ namespace OutpostJanitor
             if (!IsWorking || character.IsDead) { return; }
             if (!AfflictionPrefab.Prefabs.TryGet(OnDutyAffliction, out AfflictionPrefab? prefab) || prefab == null) { return; }
             float strength = character.CharacterHealth.GetAffliction(OnDutyAffliction)?.Strength ?? 0.0f;
-            if (strength >= OnDutyRefreshStrength) { return; }
-            character.CharacterHealth.ApplyAffliction(character.AnimController.MainLimb, prefab.Instantiate(prefab.MaxStrength - strength));
+            if (strength > prefab.MaxStrength - OnDutyRefreshMargin) { return; }
+            //applied strength is added to the existing one and capped at the max, but scaled down for characters with more than 100
+            //max vitality, so apply the full max rather than exactly what's missing
+            character.CharacterHealth.ApplyAffliction(character.AnimController.MainLimb, prefab.Instantiate(prefab.MaxStrength));
         }
 
         public void ReportMissingPesticide()
