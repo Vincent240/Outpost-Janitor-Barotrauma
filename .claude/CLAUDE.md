@@ -42,11 +42,17 @@ dot-folders included), so keep them small.
 ### Source/Shared
 
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
-  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands (`RegisterCommands`, all registered
+  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate, OnPostUpdate), console commands (`RegisterCommands`, all registered
   on both sides): `janitortest` (`JanitorTest.cs`; runs locally and, as an MP client, also `SendConsoleCommand`s it to the
   server, which answers in chat), `janitorstatus` (janitors only; relayed to the server), `janitorcleanliness
   [outpost|submarine]` (local), `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the DLC's
   `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
+- `JanitorPerf.cs`: `janitorperf [seconds|stop|rooms]` (relayed to the server, which replies into the client's console with
+  `GameServer.SendConsoleMessage`, plus one chat line when done). A timed window framed by the pre/post-update hooks (one fixed
+  60 Hz update each); `using var timing = JanitorPerf.Measure(Part)` scopes (free while inactive) in the hook, the janitor
+  objective's Update, the jobs' Acts, the duties' `FindTargets` overrides and `CleanAround`; duty time sampled per update.
+  `rooms` times `IncreaseSectionColorOrStrength(.., 0, requiresUpdate: false)` (the old way; changes nothing, sends nothing) against
+  `SetSectionColorOrStrength(.., 0)` + one recount. The game's own work for the janitor (GoTo, path finding, vanilla Acts) isn't timed.
 - `JanitorTest.cs`: `janitortest`: DLL vs content version, station/buff content loaded, catalog listing (`DeviceCatalog`),
   live catalog positions, stations' Resources-tab listing, Squeaky Clean state and setter.
 - `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
@@ -106,6 +112,8 @@ Game / plugin API
 - MP console commands: a client refuses any command it knows unless the server granted it (`HasConsoleCommandPermission`;
   the host/owner gets every command the *server* has registered). So a client-only command (`DoNotRelayToServer`) must
   also be registered on the server, or it's "not permitted" even for the host. Unknown commands are relayed to the server.
+  A known command is either relayed (not `DoNotRelayToServer`) or run locally, never both (`DebugConsole.ExecuteCommand`);
+  `GameServer.SendConsoleMessage(text, client, color)` answers in that client's console.
   `CommandFlags.IsCheat` commands need `enablecheats` (checked on the client and on the server).
 - Right after walking through a door, `Character.CurrentHull` can still be the previous room; door waypoints sit in
   the doorway. Use `JanitorUtils.IsInHull` / `StepOutOfDoorway`, and latch "arrived" instead of re-checking each frame.
@@ -173,6 +181,7 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
+- 1.6.6 is untested in game: `janitorperf` (the report reaching a client's console, the numbers themselves, `rooms`).
 - 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
   walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.
 - 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.

@@ -225,7 +225,7 @@ namespace OutpostJanitor
         }
 
         /// <summary>The outpost the viewer is in (or docked to), or the round's outpost.</summary>
-        private static Submarine? FindOutpost(Character? viewer)
+        internal static Submarine? FindOutpost(Character? viewer)
         {
             Submarine? viewerSub = viewer?.Submarine;
             if (viewerSub != null)

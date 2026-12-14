@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ContentPackage name="Outpost Janitor" steamworkshopid="3852501511" modversion="1.6.5" corepackage="false" gameversion="1.15.38.1">
+<ContentPackage name="Outpost Janitor" steamworkshopid="3852501511" modversion="1.6.6" corepackage="false" gameversion="1.15.38.1">
   <!--
     Needs the Home & Harbor expansion (workstations, dwellers, infested vents), loaded before this mod: "Above" puts this
     mod above the DLC in the mod list, which loads bottom to top. The DLC must load first because this mod uses its

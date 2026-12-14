@@ -258,12 +258,13 @@ namespace OutpostJanitor
         public static int CleanAround(Vector2 worldPos, Hull? hull, float range, float strengthPerSecond, float deltaTime, float minGrime)
         {
             if (hull == null) { return 0; }
+            using var timing = JanitorPerf.Measure(JanitorPerf.Part.WallStep);
             bool hasAuthority = JanitorUtils.HasAuthority;
             float cleanVal = -strengthPerSecond * deltaTime;
             //per room: the splatter that still counts as dirt, and any splatter at all (the game's own cleaning fades that too)
             var splatterByHull = new Dictionary<Hull, (HashSet<BackgroundSection> Cleanable, HashSet<BackgroundSection> All)>();
             var quietChanges = new Dictionary<Hull, HashSet<int>>();
-            int remaining = 0;
+            int remaining = 0, quietCount = 0, gameWayCount = 0;
             foreach (var (h, section) in GetSectionsAround(worldPos, hull, range))
             {
                 if (!splatterByHull.TryGetValue(h, out var splatter))
@@ -273,15 +274,23 @@ namespace OutpostJanitor
                 bool hasSplatter = splatter.Cleanable.Contains(section);
                 //grime and splatter, but not paint
                 if (!hasSplatter && !IsGrimy(section, 0.0f)) { continue; }
-                if (hasAuthority &&
-                    (splatter.All.Contains(section) || !TryChangeGrimeQuietly(h, section, cleanVal, quietChanges)))
+                if (hasAuthority)
                 {
-                    //the game's own cleaning, which also fades the splatter on the section
-                    h.CleanSection(section, cleanVal, updateRequired: true);
+                    if (!splatter.All.Contains(section) && TryChangeGrimeQuietly(h, section, cleanVal, quietChanges))
+                    {
+                        quietCount++;
+                    }
+                    else
+                    {
+                        //the game's own cleaning, which also fades the splatter on the section
+                        h.CleanSection(section, cleanVal, updateRequired: true);
+                        gameWayCount++;
+                    }
                 }
                 if (NeedsCleaning(section, splatter.Cleanable, minGrime)) { remaining++; }
             }
             foreach (var (h, sectors) in quietChanges) { FinishQuietChanges(h, sectors); }
+            if (JanitorPerf.Active) { JanitorPerf.CountWallStep(quietCount, gameWayCount); }
             return remaining;
         }
 
@@ -303,6 +312,17 @@ namespace OutpostJanitor
             typeof(Hull).GetField("networkUpdatePending", BindingFlags.Instance | BindingFlags.NonPublic) is FieldInfo pendingField &&
             pendingField.FieldType == typeof(bool) ? pendingField : null;
         private static bool quietChangesFailed;
+
+        /// <summary>Are walls cleaned with one room recount per step (see the comment above)? Shown by janitorperf.</summary>
+        internal static bool QuietChangesAvailable => !quietChangesFailed && refreshAveragesMethod != null && pendingSectorUpdatesField != null;
+
+        /// <summary>Works out the room's average dirt and painted color again, as the game does after changing a section. False if it can't.</summary>
+        internal static bool RefreshRoomAverages(Hull hull)
+        {
+            if (refreshAveragesMethod == null) { return false; }
+            refreshAveragesMethod.Invoke(hull, null);
+            return true;
+        }
 
         /// <summary>
         /// Changes a wall section's grime by <paramref name="strength"/>, leaving the room's bookkeeping to <see cref="FinishQuietChanges"/>

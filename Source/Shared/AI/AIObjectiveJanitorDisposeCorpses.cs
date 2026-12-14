@@ -55,6 +55,13 @@ namespace OutpostJanitor
 
         protected override IEnumerable<Character> GetList() => Character.CharacterList;
 
+        /// <summary>The game's target search, timed for janitorperf.</summary>
+        protected override void FindTargets()
+        {
+            using var timing = JanitorPerf.Measure(JanitorPerf.Part.TargetSearch);
+            base.FindTargets();
+        }
+
         protected override bool IsValidTarget(Character corpse)
         {
             if (corpse.Removed || !corpse.IsDead || corpse == character) { return false; }
@@ -160,7 +167,11 @@ namespace OutpostJanitor
         protected override bool CheckObjectiveState()
             => corpse.Removed || !corpse.IsDead || (corpse.SelectedItem != null && deconstructorToStart == null);
 
-        protected override void Act(float deltaTime) => JanitorSafety.Run(this, () => DoAct(deltaTime));
+        protected override void Act(float deltaTime)
+        {
+            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Actions);
+            JanitorSafety.Run(this, () => DoAct(deltaTime));
+        }
 
         private void DoAct(float deltaTime)
         {

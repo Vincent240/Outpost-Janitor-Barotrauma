@@ -48,7 +48,11 @@ namespace OutpostJanitor
 
         protected override bool CheckObjectiveState() => false;
 
-        protected override void Act(float deltaTime) => JanitorSafety.Run(this, () => DoAct(deltaTime));
+        protected override void Act(float deltaTime)
+        {
+            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Actions);
+            JanitorSafety.Run(this, () => DoAct(deltaTime));
+        }
 
         private void DoAct(float deltaTime)
         {
