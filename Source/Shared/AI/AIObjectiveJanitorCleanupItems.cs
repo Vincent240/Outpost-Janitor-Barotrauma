@@ -27,13 +27,6 @@ namespace OutpostJanitor
         /// </summary>
         protected override float TargetUpdateTimeMultiplier => 3.0f;
 
-        /// <summary>The game's target search, timed for janitorperf.</summary>
-        protected override void FindTargets()
-        {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.TargetSearch);
-            base.FindTargets();
-        }
-
         public AIObjectiveJanitorCleanupItems(Character character, AIObjectiveManager objectiveManager)
             : base(character, objectiveManager, prioritizedItem: null) { }
 

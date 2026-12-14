@@ -205,11 +205,7 @@ namespace OutpostJanitor
             JanitorUtils.Speak(character, "janitor.dialog.nowelder", "Something's nesting in the vents, and I've got no pesticide or welder to get rid of it.", minInterval: 300.0f);
         }
 
-        public override void Update(float deltaTime)
-        {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Update);
-            JanitorSafety.Run(this, () => UpdateDuties(deltaTime));
-        }
+        public override void Update(float deltaTime) => JanitorSafety.Run(this, () => UpdateDuties(deltaTime));
 
         private void UpdateDuties(float deltaTime)
         {
@@ -279,17 +275,6 @@ namespace OutpostJanitor
             stationComponent = station?.GetComponent<JanitorStation>();
             Config = JanitorConfig.From(stationComponent);
         }
-
-        /// <summary>A short name for the duty the janitor is on right now (janitorperf adds up the time spent on each).</summary>
-        internal string CurrentDutyName => !IsWorking ? "interrupted" : CurrentSubObjective switch
-        {
-            AIObjectiveJanitorKillPests => "pests",
-            AIObjectiveJanitorClearVents => "vents",
-            AIObjectiveJanitorDisposeCorpses => "bodies",
-            AIObjectiveJanitorScrubWalls => "walls",
-            AIObjectiveJanitorCleanupItems => "loose items",
-            _ => "idle"
-        };
 
         public string DescribeState()
         {

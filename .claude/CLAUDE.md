@@ -42,17 +42,14 @@ dot-folders included), so keep them small.
 ### Source/Shared
 
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
-  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate, OnPostUpdate), console commands (`RegisterCommands`, all registered
+  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands (`RegisterCommands`, all registered
   on both sides): `janitortest` (`JanitorTest.cs`; runs locally and, as an MP client, also `SendConsoleCommand`s it to the
   server, which answers in chat), `janitorstatus` (janitors only; relayed to the server), `janitorcleanliness
   [outpost|submarine]` (local), `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the DLC's
   `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
-- `JanitorPerf.cs`: `janitorperf [seconds|stop|rooms]` (relayed to the server, which replies into the client's console with
-  `GameServer.SendConsoleMessage`, plus one chat line when done). A timed window framed by the pre/post-update hooks (one fixed
-  60 Hz update each); `using var timing = JanitorPerf.Measure(Part)` scopes (free while inactive) in the hook, the janitor
-  objective's Update, the jobs' Acts, the duties' `FindTargets` overrides and `CleanAround`; duty time sampled per update.
-  `rooms` times `IncreaseSectionColorOrStrength(.., 0, requiresUpdate: false)` (the old way; changes nothing, sends nothing) against
-  `SetSectionColorOrStrength(.., 0)` + one recount. The game's own work for the janitor (GoTo, path finding, vanilla Acts) isn't timed.
+- `janitorperf` (a command timing the janitors' code between the pre/post-update hooks, plus `janitorperf rooms`) was
+  removed before 1.6.5 shipped, as regular players don't need it. It is kept on the `performance` branch (commit 2ab1533)
+  if performance needs measuring again.
 - `JanitorTest.cs`: `janitortest`: DLL vs content version, station/buff content loaded, catalog listing (`DeviceCatalog`),
   live catalog positions, stations' Resources-tab listing, Squeaky Clean state and setter.
 - `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
@@ -181,9 +178,8 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
-- 1.6.5 (performance branch merged into main as one release; the `janitorperf` command was worked on as "1.6.6") was
-  tested in game on 2026-12-14, hosted MP, 1 janitor scrubbing walls at New Skegness: `janitorperf` answered in the
-  host's console through the server. Janitor code 0.058 ms per update on average (2% of the update time), wall steps
+- 1.6.5 was tested in game on 2026-12-14 with `janitorperf` (since removed; see above), hosted MP, 1 janitor scrubbing
+  walls at New Skegness. Janitor code 0.058 ms per update on average (2% of the update time), wall steps
   0.167 ms for ~116 sections (worst 1.15 ms); `janitorperf rooms`: the old way took 6.6-7.9 ms per step for ~1,100
   sections. Still open: one 4.1 ms spike in the job's Act outside wall cleaning (a first-call cost?); the `rooms` "now"
   figure (~0.02 ms) is likely too low, since a zero change may let the game skip work; cleaned walls showing up for
