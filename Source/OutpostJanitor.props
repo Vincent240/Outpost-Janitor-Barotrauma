@@ -13,7 +13,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>OutpostJanitor</RootNamespace>
-    <Version>1.6.4</Version>
+    <Version>1.6.5</Version>
     <Authors>Outpost Janitor</Authors>
     <Product>Outpost Janitor</Product>
     <GameVersion>1.15.38.1</GameVersion>

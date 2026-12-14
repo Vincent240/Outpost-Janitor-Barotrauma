@@ -297,6 +297,7 @@ namespace OutpostJanitor
         {
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
+            VentHelper.ClearCache();
         }
 
         /// <summary>
@@ -355,6 +356,7 @@ namespace OutpostJanitor
             Console.DeregisterCommand(SqueakyCleanCommand);
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
+            VentHelper.ClearCache();
             DlcBridge.ClearCache();
             DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = null;
         }

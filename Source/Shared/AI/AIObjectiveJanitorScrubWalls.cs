@@ -60,9 +60,10 @@ namespace OutpostJanitor
             if (hull.FireSources.Any() || hull.WaterPercentage > 30.0f) { return false; }
             if (HumanAIController.UnsafeHulls.Contains(hull)) { return false; }
             if (JanitorClaims.IsClaimedByOther(hull, character)) { return false; }
-            if (JanitorUtils.AnyEnemiesIn(character, hull)) { return false; }
             //only dirt the janitor can do something about: splatter that can't be scrubbed would send them back to the room forever
-            return GrimeHelper.GetCleanableDirtiness(hull) >= janitor.Config.MinRoomDirtiness || GrimeHelper.HasCleanableDecals(hull);
+            //(any splatter that can be cleaned is enough; without any, the room's grime has to reach the minimum)
+            if (GrimeHelper.CountCleanableDecals(hull) == 0 && hull.AverageDirtiness < janitor.Config.MinRoomDirtiness) { return false; }
+            return !JanitorUtils.AnyEnemiesIn(character, hull);
         }
 
         protected override AIObjective ObjectiveConstructor(Hull target)
@@ -126,6 +127,16 @@ namespace OutpostJanitor
         private float timeSpent, spotTime;
         private bool finished;
 
+        /// <summary>
+        /// The walls are cleaned in steps this far apart (by the time that has passed) rather than every frame: each step goes
+        /// through a few thousand wall sections around the janitor, and the result is the same.
+        /// </summary>
+        private const float CleanInterval = 0.1f;
+        private float uncleanedTime;
+        /// <summary>How often the janitor checks the room for intruders while scrubbing.</summary>
+        private const float EnemyCheckInterval = 0.5f;
+        private float enemyCheckTimer;
+
         /// <summary>Did the janitor finish with some grime they couldn't get to (too high up, blocked, etc)?</summary>
         public bool LeftUnreachableGrime { get; private set; }
 
@@ -158,10 +169,15 @@ namespace OutpostJanitor
         private void DoAct(float deltaTime)
         {
             JanitorClaims.Claim(hull, character);
-            if (JanitorUtils.AnyEnemiesIn(character, hull))
+            enemyCheckTimer -= deltaTime;
+            if (enemyCheckTimer <= 0.0f)
             {
-                Abandon = true;
-                return;
+                enemyCheckTimer = EnemyCheckInterval;
+                if (JanitorUtils.AnyEnemiesIn(character, hull))
+                {
+                    Abandon = true;
+                    return;
+                }
             }
 
             if (!PrepareSprayer(out _, out _)) { return; }
@@ -171,13 +187,13 @@ namespace OutpostJanitor
             {
                 currentSpot = ChooseSpot(reach);
                 aimPoint = null;
-                spotTime = sprayTime = doorwayTime = 0.0f;
+                spotTime = sprayTime = doorwayTime = uncleanedTime = 0.0f;
                 arrivedAtSpot = false;
                 if (currentSpot == null)
                 {
                     //nothing left that we can reach
-                    var decals = GrimeHelper.GetDecals(hull);
-                    LeftUnreachableGrime = GetDirtySections().Any() || stubbornSections.Any(s => IsSectionDirty(s, decals));
+                    var splattered = GrimeHelper.GetSplatteredSections(hull);
+                    LeftUnreachableGrime = GetDirtySections().Any() || stubbornSections.Any(s => IsSectionDirty(s, splattered));
                     finished = true;
                     return;
                 }
@@ -260,7 +276,11 @@ namespace OutpostJanitor
             character.SetInput(InputType.Shoot, hit: false, held: true);
             sprayTime += deltaTime;
 
-            int remaining = GrimeHelper.CleanAround(center, currentHull, config.CleanRadius, config.CleanRate, deltaTime, config.MinSectionGrime);
+            //clean in steps (see CleanInterval), each one by the time since the last
+            uncleanedTime += deltaTime;
+            if (uncleanedTime < CleanInterval) { return; }
+            int remaining = GrimeHelper.CleanAround(center, currentHull, config.CleanRadius, config.CleanRate, uncleanedTime, config.MinSectionGrime);
+            uncleanedTime = 0.0f;
             if (remaining == 0 && sprayTime >= MinSprayTime)
             {
                 //this spot is done, find the next one
@@ -272,12 +292,12 @@ namespace OutpostJanitor
         /// <summary>A random dirty patch within reach to point the sprayer at, or null if there's none.</summary>
         private static Vector2? PickAimPoint(Vector2 center, Hull? currentHull, JanitorConfig config)
         {
-            var decalsByHull = new Dictionary<Hull, List<Decal>>();
+            var splatterByHull = new Dictionary<Hull, HashSet<BackgroundSection>>();
             var dirty = new List<Vector2>();
             foreach (var (h, section) in GrimeHelper.GetSectionsAround(center, currentHull, config.CleanRadius))
             {
-                if (!decalsByHull.TryGetValue(h, out var decals)) { decalsByHull[h] = decals = GrimeHelper.GetCleanableDecals(h); }
-                if (GrimeHelper.NeedsCleaning(section, decals, config.MinSectionGrime))
+                if (!splatterByHull.TryGetValue(h, out var splattered)) { splatterByHull[h] = splattered = GrimeHelper.GetSplatteredSections(h); }
+                if (GrimeHelper.NeedsCleaning(section, splattered, config.MinSectionGrime))
                 {
                     dirty.Add(GrimeHelper.GetSectionCenterWorldPos(h, section));
                 }
@@ -288,8 +308,12 @@ namespace OutpostJanitor
         public override void Update(float deltaTime)
         {
             base.Update(deltaTime);
-            JanitorSafety.Run(this, () => TickTimers(deltaTime));
+            //only the job the janitor is on counts down (see AIObjectiveJanitor.IsDoing). Checked out here, as every job waiting its
+            //turn is updated every frame too: the safety wrapper's closure is only made in TickTimersSafely, for the one job in progress
+            if (janitor.IsDoing(this)) { TickTimersSafely(deltaTime); }
         }
+
+        private void TickTimersSafely(float deltaTime) => JanitorSafety.Run(this, () => TickTimers(deltaTime));
 
         private void TickTimers(float deltaTime)
         {
@@ -368,9 +392,8 @@ namespace OutpostJanitor
             return true;
         }
 
-        private bool IsSectionDirty(BackgroundSection section, IReadOnlyList<Decal> decals)
-            => GrimeHelper.IsGrimy(section, SectionCleanThreshold) ||
-               decals.Any(d => d.BaseAlpha > GrimeHelper.DecalCleanAlpha && d.AffectsSection(section));
+        private static bool IsSectionDirty(BackgroundSection section, HashSet<BackgroundSection> splattered)
+            => GrimeHelper.IsGrimy(section, SectionCleanThreshold) || splattered.Contains(section);
 
         /// <summary>
         /// Grimy wall sections, plus the sections splatter (decals) covers, minus the ones that wouldn't come clean.
@@ -383,11 +406,11 @@ namespace OutpostJanitor
         {
             if (hull.BackgroundSections == null) { yield break; }
             float threshold = janitor.Config.MinSectionGrime;
-            var decals = GrimeHelper.GetCleanableDecals(hull);
+            var splattered = GrimeHelper.GetSplatteredSections(hull);
             foreach (BackgroundSection section in hull.BackgroundSections)
             {
                 if (stubbornSections.Contains(section)) { continue; }
-                if (GrimeHelper.IsGrimy(section, threshold) || decals.Any(d => d.AffectsSection(section)))
+                if (GrimeHelper.NeedsCleaning(section, splattered, threshold))
                 {
                     yield return section;
                 }
@@ -466,7 +489,7 @@ namespace OutpostJanitor
             currentSpot = null;
             arrivedAtSpot = false;
             finished = false;
-            timeSpent = spotTime = doorwayTime = 0.0f;
+            timeSpent = spotTime = doorwayTime = uncleanedTime = enemyCheckTimer = 0.0f;
         }
     }
 }

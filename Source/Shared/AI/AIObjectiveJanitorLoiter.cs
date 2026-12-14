@@ -127,7 +127,12 @@ namespace OutpostJanitor
             Item? empty =
                 character.Inventory.FindItem(it => DisposalHelper.IsEmptyDisposable(it, config), recursive: false) ??
                 station.GetComponent<ItemContainer>()?.Inventory.FindItem(it => DisposalHelper.IsEmptyDisposable(it, config), recursive: false);
-            if (empty == null) { return false; }
+            if (empty == null)
+            {
+                //nothing to throw away: look again in a few seconds rather than every frame
+                disposeCooldown = 5.0f;
+                return false;
+            }
 
             var destination = DisposalHelper.FindDestination(character, empty, config, station);
             if (destination == null)

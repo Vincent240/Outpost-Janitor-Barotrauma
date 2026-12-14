@@ -249,8 +249,12 @@ namespace OutpostJanitor
         public override void Update(float deltaTime)
         {
             base.Update(deltaTime);
-            JanitorSafety.Run(this, () => TickTimers(deltaTime));
+            //only the job the janitor is on counts down (see AIObjectiveJanitor.IsDoing). Checked out here, as every job waiting its
+            //turn is updated every frame too: the safety wrapper's closure is only made in TickTimersSafely, for the one job in progress
+            if (janitor.IsDoing(this)) { TickTimersSafely(deltaTime); }
         }
+
+        private void TickTimersSafely(float deltaTime) => JanitorSafety.Run(this, () => TickTimers(deltaTime));
 
         private void TickTimers(float deltaTime)
         {

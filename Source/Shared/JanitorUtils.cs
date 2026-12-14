@@ -60,6 +60,37 @@ namespace OutpostJanitor
             return vent;
         }
 
+        /// <summary>How long the list of a submarine's vents is reused before it's looked up again (in case vents are added or removed).</summary>
+        private const double VentListLifetime = 10.0;
+        private static Submarine? ventListSub;
+        private static double ventListTime = double.MinValue;
+        private static readonly List<Item> ventList = new List<Item>();
+
+        /// <summary>
+        /// The submarine's (outpost's) items that are vents. Looking through every item in the outpost for vents every second
+        /// (a few thousand of them) adds up, so the list is kept for a few seconds.
+        /// </summary>
+        public static IReadOnlyList<Item> GetVentItems(Submarine sub)
+        {
+            if (sub != ventListSub || Timing.TotalTime - ventListTime > VentListLifetime || ventList.Any(it => it.Removed))
+            {
+                ventListSub = sub;
+                ventListTime = Timing.TotalTime;
+                ventList.Clear();
+                foreach (Item item in sub.GetItems(alsoFromConnectedSubs: false))
+                {
+                    if (!item.Removed && GetVent(item) != null) { ventList.Add(item); }
+                }
+            }
+            return ventList;
+        }
+
+        public static void ClearCache()
+        {
+            ventListSub = null;
+            ventList.Clear();
+        }
+
         public static bool IsInfested(ItemComponent vent) => GetValue(vent, "isinfested") is true;
 
         public static float GetProgress(ItemComponent vent) => GetValue(vent, "infestationprogress") is float f ? f : 0.0f;
@@ -118,13 +149,72 @@ namespace OutpostJanitor
             if (hull.BackgroundSections == null || hull.BackgroundSections.Count == 0) { return cleanable; }
             foreach (Decal decal in GetDecals(hull))
             {
-                if (decal.BaseAlpha <= DecalCleanAlpha) { continue; }
-                if (hull.BackgroundSections.Any(decal.AffectsSection)) { cleanable.Add(decal); }
+                if (IsCleanable(decal, hull)) { cleanable.Add(decal); }
             }
             return cleanable;
         }
 
-        public static bool HasCleanableDecals(Hull hull) => GetCleanableDecals(hull).Count > 0;
+        /// <summary>How many of the room's splatter marks can be cleaned (<see cref="GetCleanableDecals"/>, without making a list).</summary>
+        public static int CountCleanableDecals(Hull hull)
+        {
+            if (hull.BackgroundSections == null || hull.BackgroundSections.Count == 0) { return 0; }
+            int count = 0;
+            foreach (Decal decal in GetDecals(hull))
+            {
+                if (IsCleanable(decal, hull)) { count++; }
+            }
+            return count;
+        }
+
+        public static bool HasCleanableDecals(Hull hull) => CountCleanableDecals(hull) > 0;
+
+        private static bool IsCleanable(Decal decal, Hull hull) => decal.BaseAlpha > DecalCleanAlpha && CoversAnySection(decal, hull);
+
+        /// <summary>The wall sections a decal covers (Decal.affectedSections, worked out once when the decal is made).</summary>
+        private static readonly FieldInfo? affectedSectionsField =
+            typeof(Decal).GetField("affectedSections", BindingFlags.Instance | BindingFlags.NonPublic) is FieldInfo sectionsField &&
+            typeof(IEnumerable<BackgroundSection>).IsAssignableFrom(sectionsField.FieldType) ? sectionsField : null;
+
+        /// <summary>
+        /// Does the decal cover at least one of the room's wall sections? Reads the decal's own set of covered sections; checking
+        /// every section of the room against it (the fallback, if the game's field is ever renamed) costs a couple of thousand
+        /// lookups per decal.
+        /// </summary>
+        private static bool CoversAnySection(Decal decal, Hull hull)
+        {
+            if (affectedSectionsField != null)
+            {
+                return affectedSectionsField.GetValue(decal) is ICollection<BackgroundSection> { Count: > 0 };
+            }
+            return hull.BackgroundSections.Any(decal.AffectsSection);
+        }
+
+        /// <summary>
+        /// The room's wall sections covered by splatter stronger than <paramref name="minAlpha"/>, as one set, so checking a section
+        /// is one lookup rather than one per splatter mark. The default is the splatter that can still be cleaned (<see cref="GetCleanableDecals"/>).
+        /// </summary>
+        public static HashSet<BackgroundSection> GetSplatteredSections(Hull hull, float minAlpha = DecalCleanAlpha)
+        {
+            var splattered = new HashSet<BackgroundSection>();
+            if (hull.BackgroundSections == null || hull.BackgroundSections.Count == 0) { return splattered; }
+            foreach (Decal decal in GetDecals(hull))
+            {
+                if (decal.BaseAlpha <= minAlpha) { continue; }
+                if (affectedSectionsField == null)
+                {
+                    //the game's field is gone: check every section of the room
+                    foreach (BackgroundSection section in hull.BackgroundSections)
+                    {
+                        if (decal.AffectsSection(section)) { splattered.Add(section); }
+                    }
+                }
+                else if (affectedSectionsField.GetValue(decal) is IEnumerable<BackgroundSection> sections)
+                {
+                    splattered.UnionWith(sections);
+                }
+            }
+            return splattered;
+        }
 
         /// <summary>
         /// The wall sections within <paramref name="range"/> of a point, in its room and the rooms joined to it by open gaps
@@ -152,9 +242,12 @@ namespace OutpostJanitor
             }
         }
 
-        /// <summary>Grime the janitor cleans (dirt-colored, not paint), or a section covered by splatter that can still be cleaned.</summary>
-        public static bool NeedsCleaning(BackgroundSection section, List<Decal> cleanableDecals, float minGrime)
-            => IsGrimy(section, minGrime) || cleanableDecals.Any(d => d.AffectsSection(section));
+        /// <summary>
+        /// Grime the janitor cleans (dirt-colored, not paint), or a section covered by splatter that can still be cleaned
+        /// (<paramref name="splattered"/>: <see cref="GetSplatteredSections"/>).
+        /// </summary>
+        public static bool NeedsCleaning(BackgroundSection section, HashSet<BackgroundSection> splattered, float minGrime)
+            => IsGrimy(section, minGrime) || splattered.Contains(section);
 
         /// <summary>
         /// Cleans every dirty wall section within range of a point, at <paramref name="strengthPerSecond"/> (0.7 = a fully grimy
@@ -165,40 +258,106 @@ namespace OutpostJanitor
         public static int CleanAround(Vector2 worldPos, Hull? hull, float range, float strengthPerSecond, float deltaTime, float minGrime)
         {
             if (hull == null) { return 0; }
-            var decalsByHull = new Dictionary<Hull, List<Decal>>();
+            bool hasAuthority = JanitorUtils.HasAuthority;
+            float cleanVal = -strengthPerSecond * deltaTime;
+            //per room: the splatter that still counts as dirt, and any splatter at all (the game's own cleaning fades that too)
+            var splatterByHull = new Dictionary<Hull, (HashSet<BackgroundSection> Cleanable, HashSet<BackgroundSection> All)>();
+            var quietChanges = new Dictionary<Hull, HashSet<int>>();
             int remaining = 0;
-            foreach (var (h, section) in GetSectionsAround(worldPos, hull, range).ToList())
+            foreach (var (h, section) in GetSectionsAround(worldPos, hull, range))
             {
-                if (!decalsByHull.TryGetValue(h, out var decals)) { decalsByHull[h] = decals = GetCleanableDecals(h); }
-                bool hasSplatter = decals.Any(d => d.AffectsSection(section));
-                if (!hasSplatter && !IsGrimy(section, 0.0f)) { continue; }
-                if (!hasSplatter && section.ColorStrength > 0.0f && section.Color != section.DirtColor) { continue; }
-                if (JanitorUtils.HasAuthority)
+                if (!splatterByHull.TryGetValue(h, out var splatter))
                 {
-                    h.CleanSection(section, -strengthPerSecond * deltaTime, updateRequired: true);
+                    splatterByHull[h] = splatter = (GetSplatteredSections(h), GetSplatteredSections(h, DecalRemoveAlpha));
                 }
-                if (NeedsCleaning(section, decals, minGrime)) { remaining++; }
+                bool hasSplatter = splatter.Cleanable.Contains(section);
+                //grime and splatter, but not paint
+                if (!hasSplatter && !IsGrimy(section, 0.0f)) { continue; }
+                if (hasAuthority &&
+                    (splatter.All.Contains(section) || !TryChangeGrimeQuietly(h, section, cleanVal, quietChanges)))
+                {
+                    //the game's own cleaning, which also fades the splatter on the section
+                    h.CleanSection(section, cleanVal, updateRequired: true);
+                }
+                if (NeedsCleaning(section, splatter.Cleanable, minGrime)) { remaining++; }
             }
+            foreach (var (h, sectors) in quietChanges) { FinishQuietChanges(h, sectors); }
             return remaining;
+        }
+
+        /*
+         * The game's way of changing a wall section (Hull.IncreaseSectionColorOrStrength, which Hull.CleanSection uses) works out
+         * the whole room's average dirt and painted color again after every section, going through all of the room's sections
+         * (a couple of thousand) each time: cleaning 2000 sections of a dirty room meant some 5 million section reads per step.
+         * So grime is changed with Hull.SetSectionColorOrStrength (the same change, without that bookkeeping), and the bookkeeping
+         * is done once per room afterwards: the room's averages, and on a server queuing the changed parts of the wall (sectors
+         * of Hull.BackgroundSectionsPerNetworkEvent sections) to be sent to the players, as the game itself does.
+         * If the game's private members used for that are gone, the game's own way is used.
+         */
+        private static readonly MethodInfo? refreshAveragesMethod =
+            typeof(Hull).GetMethod("RefreshAveragePaintedColorAndDirtiness", BindingFlags.Instance | BindingFlags.NonPublic, binder: null, types: Type.EmptyTypes, modifiers: null);
+        private static readonly FieldInfo? pendingSectorUpdatesField =
+            typeof(Hull).GetField("pendingSectorUpdates", BindingFlags.Instance | BindingFlags.NonPublic) is FieldInfo sectorsField &&
+            sectorsField.FieldType == typeof(HashSet<int>) ? sectorsField : null;
+        private static readonly FieldInfo? networkUpdatePendingField =
+            typeof(Hull).GetField("networkUpdatePending", BindingFlags.Instance | BindingFlags.NonPublic) is FieldInfo pendingField &&
+            pendingField.FieldType == typeof(bool) ? pendingField : null;
+        private static bool quietChangesFailed;
+
+        /// <summary>
+        /// Changes a wall section's grime by <paramref name="strength"/>, leaving the room's bookkeeping to <see cref="FinishQuietChanges"/>
+        /// (once per room in <paramref name="changes"/>). Returns false without changing anything if that isn't possible.
+        /// </summary>
+        private static bool TryChangeGrimeQuietly(Hull hull, BackgroundSection section, float strength, Dictionary<Hull, HashSet<int>> changes)
+        {
+            if (quietChangesFailed || refreshAveragesMethod == null || pendingSectorUpdatesField == null) { return false; }
+            if (!changes.TryGetValue(hull, out var sectors)) { changes[hull] = sectors = new HashSet<int>(); }
+            hull.SetSectionColorOrStrength(section, color: null, strength);
+            sectors.Add(section.Index / Hull.BackgroundSectionsPerNetworkEvent);
+            return true;
+        }
+
+        /// <summary>What the game does after changing a section, done once for all of a room's changes (see the comment above).</summary>
+        private static void FinishQuietChanges(Hull hull, HashSet<int> sectors)
+        {
+            try
+            {
+                refreshAveragesMethod!.Invoke(hull, null);
+                if (GameMain.NetworkMember != null)
+                {
+                    if (pendingSectorUpdatesField!.GetValue(hull) is not HashSet<int> pending)
+                    {
+                        throw new InvalidOperationException("The room's list of wall updates to send is missing.");
+                    }
+                    pending.UnionWith(sectors);
+                    networkUpdatePendingField?.SetValue(hull, true);
+                }
+            }
+            catch (Exception e)
+            {
+                //use the game's own way from now on (its next change works out the room's averages again)
+                quietChangesFailed = true;
+                JanitorSafety.LogOnce("[Outpost Janitor] Couldn't update a room's walls in one go; cleaning them section by section from now on.", e);
+            }
         }
 
         /// <summary>How many sections within range of a point still need cleaning (without cleaning anything).</summary>
         public static int CountDirtyAround(Vector2 worldPos, Hull? hull, float range, float minGrime)
         {
             if (hull == null) { return 0; }
-            var decalsByHull = new Dictionary<Hull, List<Decal>>();
+            var splatterByHull = new Dictionary<Hull, HashSet<BackgroundSection>>();
             int count = 0;
             foreach (var (h, section) in GetSectionsAround(worldPos, hull, range))
             {
-                if (!decalsByHull.TryGetValue(h, out var decals)) { decalsByHull[h] = decals = GetCleanableDecals(h); }
-                if (NeedsCleaning(section, decals, minGrime)) { count++; }
+                if (!splatterByHull.TryGetValue(h, out var splattered)) { splatterByHull[h] = splattered = GetSplatteredSections(h); }
+                if (NeedsCleaning(section, splattered, minGrime)) { count++; }
             }
             return count;
         }
 
         /// <summary>Like <see cref="GetDirtiness"/>, but only counting splatter the janitor can do something about.</summary>
         public static float GetCleanableDirtiness(Hull hull)
-            => hull.AverageDirtiness + (float)GetCleanableDecals(hull).Count / (Hull.MaxDecalsPerHull * 2);
+            => hull.AverageDirtiness + (float)CountCleanableDecals(hull) / (Hull.MaxDecalsPerHull * 2);
 
         /// <summary>The same measure Home &amp; Harbor uses when deciding whether a room's vents get infested.</summary>
         public static float GetDirtiness(Hull hull)
@@ -250,6 +409,8 @@ namespace OutpostJanitor
 
             bool cleanedAny = false;
             var sections = hull.BackgroundSections;
+            //the room's bookkeeping is done once at the end (see TryChangeGrimeQuietly)
+            var quietChanges = new Dictionary<Hull, HashSet<int>>();
             for (int i = 0; i < sections.Count && i < before.Grime.Length; i++)
             {
                 BackgroundSection section = sections[i];
@@ -257,9 +418,13 @@ namespace OutpostJanitor
                 if (before.Grime[i] < 0.0f || section.Color != section.DirtColor) { continue; }
                 float added = section.ColorStrength - before.Grime[i];
                 if (added <= 0.0001f) { continue; }
-                hull.IncreaseSectionColorOrStrength(section, color: null, -added * fraction, requiresUpdate: true, isCleaning: true);
+                if (!TryChangeGrimeQuietly(hull, section, -added * fraction, quietChanges))
+                {
+                    hull.IncreaseSectionColorOrStrength(section, color: null, -added * fraction, requiresUpdate: true, isCleaning: true);
+                }
                 cleanedAny = true;
             }
+            foreach (var (h, sectors) in quietChanges) { FinishQuietChanges(h, sectors); }
 
             var newDecals = GetDecals(hull).Where(d => !before.Decals.Contains(d) && d.BaseAlpha > DecalRemoveAlpha).ToList();
             float share = newDecals.Count * fraction;
@@ -313,7 +478,16 @@ namespace OutpostJanitor
         public const string ComponentName = "Sprayer";
         private static FieldInfo? liquidColorsField;
 
-        public static ItemComponent? GetSprayer(Item item) => item.Components.FirstOrDefault(c => c.GetType().Name == ComponentName);
+        /// <summary>An item's components never change, so the lookup (run on every item the janitor carries, every frame while scrubbing) is cached.</summary>
+        private static readonly ConditionalWeakTable<Item, ItemComponent?> cache = new ConditionalWeakTable<Item, ItemComponent?>();
+
+        public static ItemComponent? GetSprayer(Item item)
+        {
+            if (cache.TryGetValue(item, out ItemComponent? sprayer)) { return sprayer; }
+            sprayer = item.Components.FirstOrDefault(c => c.GetType().Name == ComponentName);
+            cache.AddOrUpdate(item, sprayer);
+            return sprayer;
+        }
 
         public static bool IsSprayer(Item item) => GetSprayer(item) != null;
 

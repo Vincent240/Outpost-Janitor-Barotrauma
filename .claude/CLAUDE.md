@@ -112,6 +112,22 @@ Game / plugin API
 - Decal `WorldPosition` is above the decal; use the sections it affects. Cleaned decals are only dropped from a hull at
   its next update (`GrimeHelper.CleanWholeHull` drops them immediately).
 - A bot's sprayer doesn't clean (sprayer cleaning follows the local player's cursor), so the mod applies the cleaning.
+- `AIObjective.Update` updates **every** sub-objective every frame, not just the current one, and a loop objective keeps
+  one job per target it found. So a job's timers tick while it waits its turn (1.6.5: `AIObjectiveJanitor.IsDoing` gates
+  them), and setting `Abandon = true` calls `OnAbandon` at once (our `OnAbandon`s reset the janitor's steering).
+- The bot code keeps diving gear on if *any* objective under the current one has `KeepDivingGearOn`
+  (`GetSubObjectivesRecursive`), idle duties included. Vanilla `AIObjectiveCleanupItems`/`CleanupItem` return true, so before
+  1.6.5 a janitor never took a diving suit off while on duty (one died of low oxygen in it, 2026-12-13).
+- Wall sections are 16x16 px (`Hull.BackgroundSectionSize`): a room has thousands, a 5 m spray radius covers ~3000. Decals
+  know their sections (`Decal.affectedSections`, private HashSet, read by reflection in `GrimeHelper`); scanning a room's
+  sections per decal was the main per-frame cost of scrubbing. Cleaning runs in 0.1 s steps (`CleanInterval`).
+- `Hull.CleanSection` -> `IncreaseSectionColorOrStrength` recomputes the room's averages (private
+  `RefreshAveragePaintedColorAndDirtiness`, a loop over all its sections) after **every** section changed: cleaning K sections
+  cost K x room size. `SetSectionColorOrStrength` makes the same change without that or the network marking, so `GrimeHelper`
+  (`TryChangeGrimeQuietly`/`FinishQuietChanges`) refreshes once per room and adds the changed sectors (`section.Index /
+  Hull.BackgroundSectionsPerNetworkEvent`) to the private `pendingSectorUpdates` HashSet<int> that the server's `Hull.Update`
+  sends; sections with splatter still go through `CleanSection` (it fades the decals). Falls back to the game's way if a member
+  is missing. Members and the call chain checked in both installed DLLs (incl. IL) on 2026-12-14.
 
 Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 - The DLC assembly is **not referenced**; everything goes through serializable properties or reflection (`DlcBridge`,
@@ -157,6 +173,8 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
+- 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
+  walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.
 - 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.
 - 1.6.4 is untested in game: the reworked commands (`janitortest` asking the server via `SendConsoleCommand`).
 - 1.6.1 is untested in game: `janitorsqueakyclean`, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),

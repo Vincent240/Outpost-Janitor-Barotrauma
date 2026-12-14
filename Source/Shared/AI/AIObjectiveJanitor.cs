@@ -82,6 +82,17 @@ namespace OutpostJanitor
         /// <summary>Is the janitor working on their duties at this very moment (rather than e.g. fleeing or idling)?</summary>
         public bool IsWorking => IsOnDuty && objectiveManager.CurrentObjective == SourceObjective;
 
+        /// <summary>
+        /// Is this one job (a room, a pest, a vent, a body: one of a duty's sub-objectives) what the janitor is doing right now?
+        /// A duty keeps a job for every target it has found and the game updates all of them every frame, so the jobs' give-up
+        /// timers only count while the janitor is actually on that job. (They used to count down for every job waiting its turn:
+        /// every waiting room gave up after 4 minutes and every waiting pest after 30 seconds, each one stopping the janitor's
+        /// walk to work out a new path, and those targets were then ignored for a while.)
+        /// </summary>
+        internal bool IsDoing(AIObjective job)
+            => job.SourceObjective is AIObjective duty && duty.CurrentSubObjective == job &&
+               CurrentSubObjective == duty && IsWorking;
+
         public bool CanUseSprayer => Timing.TotalTime > sprayerMissingUntil;
         public bool CanUseVentTool => Timing.TotalTime > ventToolMissingUntil;
         public bool CanUsePesticide => Timing.TotalTime > pesticideMissingUntil;
