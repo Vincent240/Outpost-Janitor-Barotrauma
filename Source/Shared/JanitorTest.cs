@@ -42,6 +42,14 @@ namespace OutpostJanitor
             {
                 Add("The \"Janitor on duty\" buff isn't loaded (Content/Afflictions/JanitorAfflictions.xml).", problem: true);
             }
+            if (!ItemPrefab.Prefabs.ContainsKey("labelmaker".ToIdentifier()))
+            {
+                Add("The Label Maker isn't loaded (Content/Items/LabelMaker.xml).", problem: true);
+            }
+            if (ItemPrefab.FindByIdentifier("metalcrate".ToIdentifier()) == null)
+            {
+                Add("There's no metal crate item, so the janitor can't sort cabinets.", problem: true);
+            }
 
             //the device catalog: what the DLC lists, then each catalog that exists right now
             if (DeviceCatalog.IsListed(out string catalogProblem))

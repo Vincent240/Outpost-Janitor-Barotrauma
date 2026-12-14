@@ -21,6 +21,7 @@ namespace OutpostJanitor
         public static readonly IItemComponentRegistrar ComponentRegistrar = PluginServiceProvider.GetService<IItemComponentRegistrar>();
         public static readonly ISettingsService SettingsService = PluginServiceProvider.GetService<ISettingsService>();
         public static readonly ISimpleHookService Hooks = PluginServiceProvider.GetService<ISimpleHookService>();
+        public static readonly IGameNetwork Network = PluginServiceProvider.GetService<IGameNetwork>();
     }
 
     /// <summary>
@@ -41,12 +42,14 @@ namespace OutpostJanitor
         internal static BooleanSetting? JanitorChatter;
         internal static BooleanSetting? HaulAss;
         internal static BooleanSetting? PesticidePsychosis;
+        internal static BooleanSetting? SortCabinets;
 
 
         public void Init()
         {
             JanitorServices.ComponentRegistrar.RegisterItemComponent<JanitorStation>();
             JanitorServices.ComponentRegistrar.RegisterItemComponent<PesticideMist>();
+            JanitorServices.ComponentRegistrar.RegisterItemComponent<LabelMaker>();
             JanitorServices.ObjectiveRegistrar.RegisterObjectiveFactory(new JanitorObjectiveFactory());
             JanitorServices.Hooks.RegisterHook<PluginRoundEndedDelegate>(OnRoundEnded);
             //the catalog entry is (re)checked whenever a round starts, both here and on the server: depending on the load
@@ -394,7 +397,8 @@ namespace OutpostJanitor
             OutpostUpkeep.Reset();
             VentHelper.ClearCache();
             DlcBridge.ClearCache();
-            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = null;
+            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = SortCabinets = null;
+            StorageLabels.ClearCache();
         }
 
         private static void RegisterSettings()
@@ -411,6 +415,8 @@ namespace OutpostJanitor
                 "Haul ass: the janitor is always running");
             PesticidePsychosis = AddSetting("pesticidepsychosis", true,
                 "Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)");
+            SortCabinets = AddSetting("sortcabinets", true,
+                "Janitors put misplaced items in labeled cabinets back where they belong");
 
             static BooleanSetting AddSetting(string id, bool defaultValue, string fallbackLabel)
             {

@@ -31,6 +31,8 @@ dot-folders included), so keep them small.
 - `Content/Economy/JanitorResources.xml`: `janitorsqueakyclean` counter (DLC `OutpostResources` content type).
 - `Content/Items/PesticideItems.xml`: the pesticide can (RepairTool that only hurts pests, `PesticideMist`
   component for the optional psychosis, fabricator recipes incl. refill).
+- `Content/Items/LabelMaker.xml` + `LabelMaker.png` (drawn by `.tools/make_label_maker.py`): the label maker (`LabelMaker`
+  component, fabricator plastic+copper, merchants 40 mk).
 - `Content/Orders/JanitorOrders.xml`: hidden `janitorduties` order the workstation gives its dweller.
 - `Content/Texts/English/JanitorEnglish.xml`: all player-facing text.
 - `README.md`: player/modder documentation **and the changelog** (section "Changes").
@@ -67,8 +69,27 @@ dot-folders included), so keep them small.
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
 - `PesticideMist.cs`: psychosis for people in the spray's path.
-- `AI/`: `AIObjectiveJanitor` (the order's objective; re-sorts duties by priority: pests > vents > corpses > walls >
-  items > loiter) and one objective per duty.
+- `StorageLabels.cs`: storage labels = container tags that items list in `PreferredContainer` primary/secondary (offered list,
+  `IsStorage`, `IsMisplaced`, `Apply` via the `Tags` property, which always keeps prefab tags). Machines carry preferred
+  tags too (oxygen generator = `oxygengenerator`, where *empty* tanks go; chargers, refilling shelves, loaders, H&H
+  workstations like the fisher's `fishcontainer`), so `IsStorage` excludes anything `Powered`/Controller/Door/Planter/
+  workstation, the janitor only sorts storage with a cabinet label (`IsSortable`: offered labels, med/toxcontainer,
+  *cab/*cabinet/*compartment), and `IsMisplaced` ignores condition ranges. First in-game test of 1.7.0: the janitor
+  emptied full oxygen tanks out of an oxygen generator into a supplies cabinet (fixed this way).
+- `LabelMaker.cs`: item component (registered in `Init` like every plugin component), modelled on H&H's `LinkToolComponent`
+  (`DLC/Home & Harbor/{Shared,Client,Server}Source/.../LinkToolComponent.cs` in the game repo; user asked for that
+  behaviour): `GetEquippedItemHighlights` outlines the sub's storage, `Update` hit-tests the cursor (WorldRect with
+  Y -= Height) and pulses the hovered one via `ExternalHighlight` + `HighlightColor`, `Use` (item has requireaimtouse +
+  isshootable) opens the label list at the cursor; list + cursor hint are GUI components added from `AddToGUIUpdateList`
+  (called every frame for equipped items with `DrawHudWhenEquipped`), not `GuiFrame`. No IDrawableComponent/DrawHUD:
+  those need MonoGame's SpriteBatch, and the client csproj deliberately doesn't reference MonoGame (one DLL, all platforms).
+  Server checks holder + same sub + 5 m (+150 slack). MP: `IClientSerializable` component event -> server
+  validates, sets `Tags`, syncs with `IGameNetwork.CreateVanillaEntityEvent(item, Item.ChangePropertyEventData)`
+  (`GameServer.CreateEntityEvent` itself is internal).
+- `AI/`: `AIObjectiveJanitor` (the order's objective; re-sorts duties by priority: pests 70 > carrying body 60 > vents 50 >
+  corpses 40 > carrying crate 35 > walls 30 > items 20 > sorting cabinets 15 > loiter 1) and one objective per duty.
+  `AIObjectiveJanitorSortContainers` is a plain AIObjective state machine (not an AIObjectiveLoop: a loop drops the
+  sub-objective as soon as its target stops being valid, i.e. right after the cabinet is emptied into the crate).
 
 ## Build
 
@@ -185,6 +206,10 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 - 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
   walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.
 - 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.
+- 1.7.0 is untested in game: the link-tool-style label maker (outline, hover pulse, aim+click opening the list, cursor
+  hint, the list's position and closing), the client->server component event and
+  the Tags sync, the janitor picking up the spawned metal crate with `AIObjectiveGetItem` (two-handed, while holding tools),
+  unpacking into cabinets, shelving on crate shelves (H&H outposts may have none: falls back to the station).
 - 1.6.4 is untested in game: the reworked commands (`janitortest` asking the server via `SendConsoleCommand`).
 - 1.6.1 is untested in game: `janitorsqueakyclean`, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),
   `MaxItemCount="8"` on the station's production.

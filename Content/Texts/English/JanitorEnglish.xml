@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <infotexts language="English" nowhitespace="false" translatedname="English">
   <entityname.janitorstation>Janitor's Station</entityname.janitorstation>
-  <entitydescription.janitorstation>A supply locker and work post for the outpost's janitor. The dweller assigned here sprays scurrywags and their nests with pesticide, hauls off the bodies, sprays grime off the walls and puts loose items away, and keeps half the dirt off the outpost while you're away. Adds 0.2-0.5 pesticide cans per work shift to the outpost's basic supplies while manned, and now and then the outpost is Squeaky Clean, which cheers the dwellers up.</entitydescription.janitorstation>
+  <entitydescription.janitorstation>A supply locker and work post for the outpost's janitor. The Janitor assigned here sprays scurrywags and their nests with pesticide, hauls off the bodies, sprays grime off the walls and puts loose items away, and tries to keep the outpost clean of grime.</entitydescription.janitorstation>
   <entityname.pesticidecan>Pesticide Can</entityname.pesticidecan>
-  <entitydescription.pesticidecan>An aerosol can of industrial-grade pest killer. Lethal to scurrywags and burns their nests out of infested vents. Try not to breathe it in: people caught in the spray may start seeing things. About 25 seconds of spraying; refill empty cans at a fabricator with chlorine.</entitydescription.pesticidecan>
+  <entitydescription.pesticidecan>An aerosol can of industrial-grade pest killer. Lethal to scurrywags and burns their nests out of infested vents. Try not to breathe it in: people caught in the spray may start seeing things.</entitydescription.pesticidecan>
+  <entityname.labelmaker>Label Maker</entityname.labelmaker>
+  <entitydescription.labelmaker>Prints labels for cabinets and shelves. Aim it at a cabinet and click to choose what goes inside: bots tidying up, and the janitor, will put matching items there.</entitydescription.labelmaker>
   <DisplayName.pesticidecanrefill>[itemname] (refill)</DisplayName.pesticidecanrefill>
   <janitor.jobtitle>Janitor</janitor.jobtitle>
   <janitor.economylog.squeakyclean>[change]: Squeaky Clean! The janitor keeps the outpost spotless.</janitor.economylog.squeakyclean>
@@ -17,6 +19,31 @@
   <janitor.setting.chatter>Janitors comment on their work</janitor.setting.chatter>
   <janitor.setting.pesticidepsychosis>Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)</janitor.setting.pesticidepsychosis>
   <janitor.setting.haulass>Haul ass: the janitor is always running</janitor.setting.haulass>
+  <janitor.setting.sortcabinets>Janitors put misplaced items in labeled cabinets back where they belong</janitor.setting.sortcabinets>
+
+  <janitor.labelmaker.title>Labels: [storage]</janitor.labelmaker.title>
+  <janitor.labelmaker.hint>Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it.</janitor.labelmaker.hint>
+  <janitor.labelmaker.builtin>(built in)</janitor.labelmaker.builtin>
+  <janitor.labelmaker.tip>Aim at a cabinet, shelf or locker and click to label it.</janitor.labelmaker.tip>
+  <janitor.labelmaker.nolabels>no labels</janitor.labelmaker.nolabels>
+  <janitor.labelmaker.clicktolabel>click to change the labels</janitor.labelmaker.clicktolabel>
+  <janitor.labelmaker.getcloser>too far away</janitor.labelmaker.getcloser>
+  <janitor.labelmaker.toofar>[storage] is too far away to label.</janitor.labelmaker.toofar>
+  <janitor.label.crewcab>Crew and personal items</janitor.label.crewcab>
+  <janitor.label.engcab>Engineering and electrical</janitor.label.engcab>
+  <janitor.label.storagecab>Materials</janitor.label.storagecab>
+  <janitor.label.mineralcab>Minerals and ores</janitor.label.mineralcab>
+  <janitor.label.medcab>Medical</janitor.label.medcab>
+  <janitor.label.medfabcab>Medical ingredients</janitor.label.medfabcab>
+  <janitor.label.toxcab>Toxins</janitor.label.toxcab>
+  <janitor.label.armcab>Armory</janitor.label.armcab>
+  <janitor.label.secarmcab>Secure armory</janitor.label.secarmcab>
+  <janitor.label.ammoboxcontainer>Ammunition boxes</janitor.label.ammoboxcontainer>
+  <janitor.label.divingcab>Diving gear</janitor.label.divingcab>
+  <janitor.label.reactorcab>Reactor</janitor.label.reactorcab>
+  <janitor.label.foodcontainer>Food</janitor.label.foodcontainer>
+  <janitor.label.fishcontainer>Fish and meat</janitor.label.fishcontainer>
+  <janitor.label.plantcontainer>Plants and produce</janitor.label.plantcontainer>
 
   <janitor.dialog.pests>Scurrywags! Hold still, you little pests...</janitor.dialog.pests>
   <janitor.dialog.pestkilled>Got one.</janitor.dialog.pestkilled>
@@ -29,4 +56,7 @@
   <janitor.dialog.haulingbody>Another one for the chute.</janitor.dialog.haulingbody>
   <janitor.dialog.deconstructbody>Into the deconstructor. At least we'll get something out of it.</janitor.dialog.deconstructbody>
   <janitor.dialog.roomclean>There. Spotless.</janitor.dialog.roomclean>
+  <janitor.dialog.wrongcabinet>Who keeps putting this stuff in here? None of it goes in this one.</janitor.dialog.wrongcabinet>
+  <janitor.dialog.sorted>There. Everything back where it belongs.</janitor.dialog.sorted>
+  <janitor.dialog.shelvedcrate>No room anywhere for the rest. The crate stays here for now.</janitor.dialog.shelvedcrate>
 </infotexts>

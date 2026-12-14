@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Items>
+  <!--
+    Label Maker: used like Home & Harbor's link tool. Held, it outlines every cabinet, shelf and locker in the sub; aim and click
+    one and a list of storage labels opens next to the cursor (without opening the cabinet): the tags that tell bots which
+    items go where (see Source/Shared/StorageLabels.cs and LabelMaker.cs). The janitor keeps labeled cabinets in order
+    (Source/Shared/AI/AIObjectiveJanitorSortContainers.cs).
+    Made at a fabricator or bought from outpost and city merchants.
+  -->
+  <Item identifier="labelmaker" category="Equipment" tags="smallitem,tool,labelmaker" scale="0.5" impactsoundtag="impact_metal_light" cargocontaineridentifier="metalcrate" requireaimtouse="true" isshootable="true">
+    <InventoryIcon texture="%ModDir%/Content/Items/LabelMaker.png" sourcerect="0,0,96,64" origin="0.5,0.5" />
+    <Sprite texture="%ModDir%/Content/Items/LabelMaker.png" sourcerect="0,0,96,64" depth="0.55" origin="0.5,0.5" />
+    <Body width="84" height="46" density="15" />
+    <PreferredContainer primary="engcab" secondary="crewcab,storagecab" />
+
+    <Price baseprice="40">
+      <Price storeidentifier="merchantoutpost" minavailable="2" />
+      <Price storeidentifier="merchantcity" minavailable="2" />
+    </Price>
+    <Fabricate suitablefabricators="fabricator" requiredtime="10">
+      <RequiredItem identifier="plastic" />
+      <RequiredItem identifier="copper" />
+    </Fabricate>
+    <Deconstruct time="5">
+      <Item identifier="plastic" />
+    </Deconstruct>
+
+    <Holdable slots="Any,RightHand,LeftHand" controlpose="true" holdpos="30,-15" aimpos="55,5" handle1="-10,0" holdangle="10" aimangle="0" msg="ItemMsgPickUpSelect" />
+    <LabelMaker />
+  </Item>
+</Items>

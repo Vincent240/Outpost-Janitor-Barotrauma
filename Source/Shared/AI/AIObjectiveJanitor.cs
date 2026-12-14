@@ -11,7 +11,8 @@ namespace OutpostJanitor
     ///
     /// It never completes: it keeps one sub-objective per duty and re-sorts them by priority, so the janitor always works on
     /// the most pressing thing — live scurrywags first (sprayed with pesticide), then infested vents (they breed more), then bodies,
-    /// then grimy walls, then loose items — and hangs around their station when there's nothing to do. Emergencies (fires, leaks,
+    /// then grimy walls, then loose items, then labeled cabinets full of things that belong elsewhere — and hangs around their
+    /// station when there's nothing to do. Emergencies (fires, leaks,
     /// intruders) are handled by the game's own autonomous objectives, which outrank the workstation.
     ///
     /// The janitor runs only after live scurrywags (or always, with the "haul ass" setting): the game makes bots run when the
@@ -33,8 +34,11 @@ namespace OutpostJanitor
         internal const float CarryingBodyPriority = 60.0f;
         internal const float VentPriority = 50.0f;
         internal const float CorpsePriority = 40.0f;
+        /// <summary>Once the crate of misplaced items is packed, the janitor finishes putting it away before scrubbing walls or tidying.</summary>
+        internal const float CarryingCratePriority = 35.0f;
         internal const float WallPriority = 30.0f;
         internal const float ItemPriority = 20.0f;
+        internal const float SortPriority = 15.0f;
         internal const float LoiterPriority = 1.0f;
 
         /// <summary>The priority this objective reports while working, just enough to make the game run instead of walk.</summary>
@@ -54,6 +58,7 @@ namespace OutpostJanitor
         private readonly AIObjectiveJanitorDisposeCorpses corpses;
         private readonly AIObjectiveJanitorCleanupItems items;
         private readonly AIObjectiveJanitorScrubWalls walls;
+        private readonly AIObjectiveJanitorSortContainers cabinets;
         private readonly AIObjectiveJanitorLoiter loiter;
 
         private float sortTimer;
@@ -69,6 +74,7 @@ namespace OutpostJanitor
             corpses = new AIObjectiveJanitorDisposeCorpses(character, objectiveManager, this);
             items = new AIObjectiveJanitorCleanupItems(character, objectiveManager);
             walls = new AIObjectiveJanitorScrubWalls(character, objectiveManager, this);
+            cabinets = new AIObjectiveJanitorSortContainers(character, objectiveManager, this);
             loiter = new AIObjectiveJanitorLoiter(character, objectiveManager, this);
             EnsureDuties();
         }
@@ -261,6 +267,7 @@ namespace OutpostJanitor
             AddDuty(corpses);
             AddDuty(walls);
             AddDuty(items);
+            AddDuty(cabinets);
             AddDuty(loiter);
 
             void AddDuty(AIObjective duty)
@@ -288,6 +295,7 @@ namespace OutpostJanitor
             AIObjectiveJanitorDisposeCorpses => "bodies",
             AIObjectiveJanitorScrubWalls => "walls",
             AIObjectiveJanitorCleanupItems => "loose items",
+            AIObjectiveJanitorSortContainers => "sorting cabinets",
             _ => "idle"
         };
 
@@ -302,6 +310,7 @@ namespace OutpostJanitor
                 AIObjectiveJanitorDisposeCorpses => corpses.CarriedBody != null ? $"hauling away {corpses.CarriedBody.DisplayName}" : $"disposing of bodies ({corpses.Targets.Count} left)",
                 AIObjectiveJanitorCleanupItems => $"tidying up loose items ({items.Targets.Count} left)",
                 AIObjectiveJanitorScrubWalls => $"scrubbing walls ({walls.Targets.Count} grimy rooms)",
+                AIObjectiveJanitorSortContainers => cabinets.Describe(),
                 _ => "taking a break"
             };
             if (!IsWorking) { doing += " [interrupted]"; }
