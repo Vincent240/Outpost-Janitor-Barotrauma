@@ -181,9 +181,13 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
-- 1.6.6 is untested in game: `janitorperf` (the report reaching a client's console, the numbers themselves, `rooms`).
-- 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
-  walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.
+- 1.6.5 (performance branch merged into main as one release; the `janitorperf` command was worked on as "1.6.6") was
+  tested in game on 2026-12-14, hosted MP, 1 janitor scrubbing walls at New Skegness: `janitorperf` answered in the
+  host's console through the server. Janitor code 0.058 ms per update on average (2% of the update time), wall steps
+  0.167 ms for ~116 sections (worst 1.15 ms); `janitorperf rooms`: the old way took 6.6-7.9 ms per step for ~1,100
+  sections. Still open: one 4.1 ms spike in the job's Act outside wall cleaning (a first-call cost?); the `rooms` "now"
+  figure (~0.02 ms) is likely too low, since a zero change may let the game skip work; cleaned walls showing up for
+  other players in MP; the diving suit fix.
 - 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.
 - 1.6.4 is untested in game: the reworked commands (`janitortest` asking the server via `SendConsoleCommand`).
 - 1.6.1 is untested in game: `janitorsqueakyclean`, the item-level `CatalogItem` (station in the device catalog, right item placed in MP),
