@@ -225,7 +225,15 @@ namespace OutpostJanitor
             if (IsInUse(source) || IsInUse(Outermost(source))) { EndJob("someone had it open"); return; }
             if (ItemPrefab.FindByIdentifier(CratePrefab) is not ItemPrefab cratePrefab) { GiveUp(dropCrate: false, "no metal crate item is loaded"); return; }
 
-            JanitorUtils.Speak(character, "janitor.dialog.wrongcabinet", "Who keeps putting this stuff in here? None of it goes in this one.", minInterval: 120.0f);
+            //the game picks one of the tag's lines at random (each tag has several in the text file)
+            if (sourceKind == SourceKind.Unload)
+            {
+                JanitorUtils.Speak(character, "janitor.dialog.unloading", "Right, let's get this lot put away.", minInterval: 120.0f);
+            }
+            else
+            {
+                JanitorUtils.Speak(character, "janitor.dialog.wrongcabinet", "Does nobody read labels around here?", minInterval: 120.0f);
+            }
             stage = Stage.WaitForCrate;
             stageTimer = 0.0f;
             Item sourceItem = source;
@@ -302,7 +310,7 @@ namespace OutpostJanitor
                     destination.GetComponent<ItemContainer>()?.Inventory is Inventory shelf &&
                     shelf.TryPutItem(crate, character, createNetworkEvent: true);
                 if (!shelved) { crate.Drop(character); }
-                JanitorUtils.Speak(character, "janitor.dialog.shelvedcrate", "No room anywhere for the rest. The crate stays here for now.", minInterval: 300.0f);
+                JanitorUtils.Speak(character, "janitor.dialog.shelvedcrate", "No room anywhere for the rest. It stays in the crate for now.", minInterval: 300.0f);
                 EndJob($"put {sortedCount} item(s) away; {CrateContents().Count()} had nowhere to go and were left in a crate " +
                     (shelved ? $"on {destination.Name}" : "on the floor"));
                 return;

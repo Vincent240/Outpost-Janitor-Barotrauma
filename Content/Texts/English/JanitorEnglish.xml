@@ -74,7 +74,23 @@
   <janitor.dialog.haulingbody>Another one for the chute.</janitor.dialog.haulingbody>
   <janitor.dialog.deconstructbody>Into the deconstructor. At least we'll get something out of it.</janitor.dialog.deconstructbody>
   <janitor.dialog.roomclean>There. Spotless.</janitor.dialog.roomclean>
-  <janitor.dialog.wrongcabinet>Who keeps putting this stuff in here? None of it goes in this one.</janitor.dialog.wrongcabinet>
+  <janitor.dialog.wrongcabinet>Who keeps stuffing things in here? Half of this doesn't belong in this cabinet.</janitor.dialog.wrongcabinet>
+  <janitor.dialog.wrongcabinet>There's a label on this cabinet for a reason, you know.</janitor.dialog.wrongcabinet>
+  <janitor.dialog.wrongcabinet>Does nobody read labels around here?</janitor.dialog.wrongcabinet>
+  <janitor.dialog.wrongcabinet>Right. Let's see what's been shoved in here this time.</janitor.dialog.wrongcabinet>
+  <janitor.dialog.wrongcabinet>If I find one more wrench in the medicine cabinet...</janitor.dialog.wrongcabinet>
+  <janitor.dialog.unloading>Right, let's get this lot put away.</janitor.dialog.unloading>
+  <janitor.dialog.unloading>Someone left me a pile to sort. Lovely.</janitor.dialog.unloading>
+  <janitor.dialog.unloading>The sorting pile's filling up again. Back to it, then.</janitor.dialog.unloading>
+  <janitor.dialog.unloading>Let's see where all this goes.</janitor.dialog.unloading>
   <janitor.dialog.sorted>There. Everything back where it belongs.</janitor.dialog.sorted>
-  <janitor.dialog.shelvedcrate>No room anywhere for the rest. The crate stays here for now.</janitor.dialog.shelvedcrate>
+  <janitor.dialog.sorted>Sorted. Try to keep it that way.</janitor.dialog.sorted>
+  <janitor.dialog.sorted>That's better. A place for everything, and everything in its place.</janitor.dialog.sorted>
+  <janitor.dialog.sorted>Done. Now if people could just put things back where they found them...</janitor.dialog.sorted>
+  <janitor.dialog.sorted>All squared away.</janitor.dialog.sorted>
+  <janitor.dialog.shelvedcrate>No room anywhere for the rest. It stays in the crate for now.</janitor.dialog.shelvedcrate>
+  <janitor.dialog.shelvedcrate>Everything's full. The rest will have to wait in this crate.</janitor.dialog.shelvedcrate>
+  <janitor.dialog.shelvedcrate>Nowhere left to put this lot. The crate stays put.</janitor.dialog.shelvedcrate>
+  <janitor.dialog.shelvedcrate>We need more cabinets. This crate's staying here until then.</janitor.dialog.shelvedcrate>
+  <janitor.dialog.shelvedcrate>Out of space. Someone's going to have to make room for the rest.</janitor.dialog.shelvedcrate>
 </infotexts>
