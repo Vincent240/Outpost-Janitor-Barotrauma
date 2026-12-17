@@ -311,7 +311,7 @@ namespace OutpostJanitor
                 AIObjectiveJanitorCleanupItems => $"tidying up loose items ({items.Targets.Count} left)",
                 AIObjectiveJanitorScrubWalls => $"scrubbing walls ({walls.Targets.Count} grimy rooms)",
                 AIObjectiveJanitorSortContainers => cabinets.Describe(),
-                _ => "taking a break"
+                _ => $"taking a break (cabinets: {cabinets.DescribeWaiting()})"
             };
             if (!IsWorking) { doing += " [interrupted]"; }
             else if (Priority >= AIObjectiveManager.RunPriority) { doing += " [running]"; }

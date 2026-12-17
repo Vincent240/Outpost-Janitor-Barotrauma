@@ -104,6 +104,11 @@ namespace OutpostJanitor
             Console.RegisterCommand(PerfCommand, PerfHelp, CommandFlags.None,
                 onCommandExecuted: args => JanitorPerf.RunCommand(args, requester: null),
                 onCommandExecutedByClient: (client, cursorPos, args) => JanitorPerf.RunCommand(args, client));
+            //server-authoritative: it removes items and changes the campaign, and the server's save is the one that counts
+            Console.RegisterCommand(JanitorUninstall.Command, JanitorUninstall.Help, CommandFlags.None,
+                onCommandExecuted: args => JanitorUninstall.Run(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)),
+                onCommandExecutedByClient: (client, cursorPos, args) =>
+                    JanitorUninstall.Run(args).ForEach(line => GameMain.Server?.SendDirectChatMessage(line, client)));
 #else
             //runs here, and in multiplayer also asks the server to run its own check (the mod has to work on both sides,
             //and the device catalogs on both sides have to match)
@@ -124,6 +129,9 @@ namespace OutpostJanitor
                 args => SetSqueakyClean(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)));
             //sent to the server in multiplayer (the janitors' AI runs there), run here in single player
             Console.RegisterCommand(PerfCommand, PerfHelp, CommandFlags.None, args => JanitorPerf.RunCommand(args, requester: null));
+            //sent to the server in multiplayer (it answers in the chat), run here in single player
+            Console.RegisterCommand(JanitorUninstall.Command, JanitorUninstall.Help, CommandFlags.None,
+                args => JanitorUninstall.Run(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)));
 #endif
             //works from your own game's view (wall grime, splatter and vents are all synced from the server)
             Console.RegisterCommand(CleanlinessCommand, CleanlinessHelp, CommandFlags.DoNotRelayToServer, PrintCleanliness);
@@ -392,6 +400,7 @@ namespace OutpostJanitor
             Console.DeregisterCommand(CleanlinessCommand);
             Console.DeregisterCommand(SqueakyCleanCommand);
             Console.DeregisterCommand(PerfCommand);
+            Console.DeregisterCommand(JanitorUninstall.Command);
             JanitorPerf.Reset();
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
@@ -416,7 +425,7 @@ namespace OutpostJanitor
             PesticidePsychosis = AddSetting("pesticidepsychosis", true,
                 "Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)");
             SortCabinets = AddSetting("sortcabinets", true,
-                "Janitors put misplaced items in labeled cabinets back where they belong");
+                "Janitors put misplaced items in labeled cabinets, storage labeled \"To Sorting\" where they belong");
 
             static BooleanSetting AddSetting(string id, bool defaultValue, string fallbackLabel)
             {
@@ -481,16 +490,7 @@ namespace OutpostJanitor
 #else
             string side = GameMain.Client == null ? "" : " (your game)";
 #endif
-            var janitors = Character.CharacterList
-                .Where(c => !c.Removed && c.AIController is HumanAIController)
-                .Select(c => (Character: c, Objective: JanitorObjectiveFactory.TryGetActiveJanitorObjective(c)))
-                .Where(t => t.Objective != null)
-                .ToList();
-            if (janitors.Count == 0)
-            {
-                return new List<string> { $"[Outpost Janitor]{side} No janitors on duty here." };
-            }
-            return janitors.Select(t => $"[Outpost Janitor]{side} {t.Character.Name}: {t.Objective!.DescribeState()}").ToList();
+            return JanitorStatus.GetLines(side);
         }
     }
 }

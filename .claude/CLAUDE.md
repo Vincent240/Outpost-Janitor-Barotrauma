@@ -46,15 +46,24 @@ dot-folders included), so keep them small.
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
   (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate, OnPostUpdate), console commands (`RegisterCommands`, all registered
   on both sides): `janitortest` (`JanitorTest.cs`; runs locally and, as an MP client, also `SendConsoleCommand`s it to the
-  server, which answers in chat), `janitorstatus` (janitors only; relayed to the server), `janitorcleanliness
+  server, which answers in chat), `janitorstatus` (`JanitorStatus.cs`: per `JanitorStation.Instances` station, the DLC's live assignees via `WorkstationHelper.GetAssignedCharacters`
+  (reflection on the DLC property of that name), else dwellers on record by workstation id; off-duty reason = no station order
+  (other order) / order but duties not handed out yet (the DLC adds the `janitorduties` objective only in `CrewAIOperate`, i.e.
+  once the dweller is at the station) / dead / unconscious; relayed to the server), `janitorcleanliness
   [outpost|submarine]` (local), `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the DLC's
-  `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients).
+  `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients),
+  `janitoruninstall [confirm]` (`JanitorUninstall.cs`; server-authoritative, relayed, answers in chat).
 - `JanitorPerf.cs`: `janitorperf [seconds|stop|rooms]` (relayed to the server, which replies into the client's console with
   `GameServer.SendConsoleMessage`, plus one chat line when done). A timed window framed by the pre/post-update hooks (one fixed
   60 Hz update each); `using var timing = JanitorPerf.Measure(Part)` scopes (free while inactive) in the hook, the janitor
   objective's Update, the jobs' Acts, the duties' `FindTargets` overrides and `CleanAround`; duty time sampled per update.
   `rooms` times `IncreaseSectionColorOrStrength(.., 0, requiresUpdate: false)` (the old way; changes nothing, sends nothing) against
   `SetSectionColorOrStrength(.., 0)` + one recount. The game's own work for the janitor (GoTo, path finding, vanilla Acts) isn't timed.
+- `JanitorUninstall.cs`: `janitoruninstall [confirm]` gets a campaign ready for removing the mod (preview without
+  "confirm"): unassigns dwellers from Janitor's Stations at every outpost (live stations by `WorkstationHelper.GetWorkstationId`,
+  unloaded outposts by `GeneratorId` in their saved entity XML), drops non-mod contents of the mod's items and removes the items
+  (`Entity.Spawner.AddItemToRemoveQueue`), takes off `janitoronduty`, and removes the Squeaky Clean resource + its happiness setter
+  from every outpost. The DLC reflection for it is in `DlcBridge` (bottom).
 - `JanitorTest.cs`: `janitortest`: DLL vs content version, station/buff content loaded, catalog listing (`DeviceCatalog`),
   live catalog positions, stations' Resources-tab listing, Squeaky Clean state and setter.
 - `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
@@ -73,9 +82,19 @@ dot-folders included), so keep them small.
   `IsStorage`, `IsMisplaced`, `Apply` via the `Tags` property, which always keeps prefab tags). Machines carry preferred
   tags too (oxygen generator = `oxygengenerator`, where *empty* tanks go; chargers, refilling shelves, loaders, H&H
   workstations like the fisher's `fishcontainer`), so `IsStorage` excludes anything `Powered`/Controller/Door/Planter/
-  workstation, the janitor only sorts storage with a cabinet label (`IsSortable`: offered labels, med/toxcontainer,
+  workstation (and trash cans), the janitor only sorts storage with a cabinet label (`IsSortable`: offered labels, med/toxcontainer,
   *cab/*cabinet/*compartment), and `IsMisplaced` ignores condition ranges. First in-game test of 1.7.0: the janitor
   emptied full oxygen tanks out of an oxygen generator into a supplies cabinet (fixed this way).
+  Where an item goes (sorting and the janitor's tidying): `RateHome`/`FindHome` = labeled storage whose labels the item lists
+  (primary > secondary; generic tags like "locker" never count, also in `IsMisplaced`) > storage with no labels at all
+  (takes anything) > none; storage tagged `janitorunload` (the "To Sorting" label, user renamed it from Unload; offered first in the list, not an item preference)
+  takes nothing and is emptied by the janitor. Each offered label has a short hand-written description (tooltip; user: the
+  generated item lists were too long). `GetStorageIn(sub)` caches the sub's storage for 5 s (the label maker's outlines
+  read it too). `PreferredTags` counts `ItemPrefab.Prefabs` (enumerates every item type) at most every 10 s, not per read;
+  `RateHome` checks labels before room, `FindHome` takes a lazy `isUsable` (access checks only for a would-be winner).
+  The game's own tidying (`HumanAIController.FindSuitableContainer`) scores containers with restrictions 10, primary 5,
+  secondary 2, no preferences 1, fallbacklocker 0.5, times a distance factor, so a near wrong cabinet often won (user: "tidying
+  ignores labels"); `AIObjectiveJanitorCleanupItems.JanitorCleanupItem` sets `PreferredContainer` from `FindHome` instead.
 - `LabelMaker.cs`: item component (registered in `Init` like every plugin component), modelled on H&H's `LinkToolComponent`
   (`DLC/Home & Harbor/{Shared,Client,Server}Source/.../LinkToolComponent.cs` in the game repo; user asked for that
   behaviour): `GetEquippedItemHighlights` outlines the sub's storage, `Update` hit-tests the cursor (WorldRect with
@@ -89,7 +108,9 @@ dot-folders included), so keep them small.
 - `AI/`: `AIObjectiveJanitor` (the order's objective; re-sorts duties by priority: pests 70 > carrying body 60 > vents 50 >
   corpses 40 > carrying crate 35 > walls 30 > items 20 > sorting cabinets 15 > loiter 1) and one objective per duty.
   `AIObjectiveJanitorSortContainers` is a plain AIObjective state machine (not an AIObjectiveLoop: a loop drops the
-  sub-objective as soon as its target stops being valid, i.e. right after the cabinet is emptied into the crate).
+  sub-objective as soon as its target stops being valid, i.e. right after the cabinet is emptied into the crate). Sources, in
+  order: Unload storage with anything in it (crates on it emptied, not taken), labeled cabinets with >= 1 misplaced slot
+  (user found "more than a quarter" too high). Loose crates elsewhere are not sorted (user: only To Sorting).
 
 ## Build
 
@@ -194,6 +215,17 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
   MP purchases send the index into `catalogItems`, so the two sides' lists must match (pre-1.6.1 runtime injection could
   break that: purchases landed one entry off, on the Mechanic's Workstation).
 - Debug: `infestvent` (DLC console command) forces an infestation.
+- Removing a workstation item does **not** unassign its dwellers (`WorkstationComponent.RemoveComponentSpecific` only drops it
+  from the static list). Unassign = `OutpostDwellerManager.AssignCharacterToWorkstation(character, 0, createNetworkEvent, client)`
+  (0 = none; unassigns from the old workstation, broadcasts). Dwellers point at `ResourceGeneratorBaseComponent.UniqueId`
+  (saved as `GeneratorId` on the component, campaign-wide counter) via `OutpostDwellerInfo.AssignedWorkstationId` (settable).
+  Manager: `PersistentOutpostData.DwellerManager` (field); unloaded outposts' items: `PersistentOutpostData.OutpostEntitiesElement`.
+- `PersistentOutpostData.GetPersistentOutpostData(location)` **creates** the data if there is none. It's stored in the
+  location's plugin extra fields (`Barotrauma.Plugins.ExtraFieldExtensions`; kept per calling assembly) under
+  "PersistentOutpostData": read it with `GetExtraFields(location, dlcAssembly).TryGet(...)` to look without creating.
+- Without its prefab, a saved resource fails to load (`ResourceManager.Load`: "Failed to load resource from element", a
+  ThrowError on every load) and `HasResource` on a missing one errors ("Failed to compare resource"). `ResourcesByIdentifier`
+  is a public Dictionary; a happiness `VariableResource` keeps its setters in a private `ImmutableArray` (`setters`).
 - The DLC's content XML isn't in the public repo, but it is in the user's install:
   `P:\SteamLibrary\steamapps\common\Barotrauma\DLC\Home & Harbor\Content` (Economy/Resources.xml, Items/Workstations.xml,
   Texts/English/EnglishDLCFinal.xml). Look identifiers up there instead of guessing.
@@ -202,6 +234,18 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
+- 1.7.0 sorting stalls (user, 2026-12-16): after the first job (02:29-02:30, ended "No room anywhere for the rest") the
+  janitor stayed "taking a break" although cabinet 4385 was messy by the rules (6+ of 20 slots misplaced, whatever its
+  labels) and they were reassigned twice. Cause unknown; not abandonment (the game resets an objective in `OnSelected`).
+  Suspects: the cabinet skipped (10 min after a failed job, `HumanAIController.UnsafeHulls`, `HasAccess`) or an exception
+  in the scan (server console only). `janitorstatus` now says, while taking a break, when the next check is, the most
+  misplaced labelled cabinet vs the limit, skipped cabinets and why, how the last job ended and the last error.
+- 1.7.0 sorting rework (user's list, 2026-12-17) is untested in game: tidying by labels (PreferredContainer), the To Sorting label (crate shelves too), labeled > unlabeled > crate order, threshold 1,
+  short label descriptions. Watch for churn between the janitor and other bots' vanilla tidying.
+- The per-station `janitorstatus` (1.7.0) is untested in game: assignees found by reflection, the off-duty reasons. The user
+  saw "no janitors on duty" with a janitor assigned (2026-12-17), cause not pinned down (likely not at the station yet).
+- `janitoruninstall` (1.7.0) is untested in game: the preview, unassigning live and unloaded dwellers, contents dropping
+  next to the station, removals syncing in MP, and that the save then loads without the mod with no errors.
 - 1.6.6 is untested in game: `janitorperf` (the report reaching a client's console, the numbers themselves, `rooms`).
 - 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
   walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.

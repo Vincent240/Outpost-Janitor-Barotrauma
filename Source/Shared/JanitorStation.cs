@@ -350,6 +350,23 @@ namespace OutpostJanitor
             return false;
         }
 
+        /// <summary>The DLC's id of the item's workstation (what dwellers' assignments point at), or 0.</summary>
+        public static int GetWorkstationId(Item item)
+            => GetWorkstation(item) is ItemComponent workstation &&
+               workstation.GetType().GetProperty("UniqueId", BindingFlags.Instance | BindingFlags.Public)?.GetValue(workstation) is int id
+                ? id : 0;
+
+        /// <summary>
+        /// The characters assigned to the item's workstation and spawned in this round (the DLC's GetAssignedCharacters, a property
+        /// despite its name). Empty if the DLC's member is missing.
+        /// </summary>
+        public static IEnumerable<Character> GetAssignedCharacters(Item item)
+        {
+            if (GetWorkstation(item) is not ItemComponent workstation) { return Enumerable.Empty<Character>(); }
+            return workstation.GetType().GetProperty("GetAssignedCharacters", BindingFlags.Instance | BindingFlags.Public)?.GetValue(workstation)
+                is IEnumerable<Character> characters ? characters.ToList() : Enumerable.Empty<Character>();
+        }
+
         public static int GetAssignedCount(Item item)
         {
             if (GetWorkstation(item) is not ItemComponent workstation) { return 0; }

@@ -19,15 +19,16 @@
   <janitor.setting.chatter>Janitors comment on their work</janitor.setting.chatter>
   <janitor.setting.pesticidepsychosis>Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)</janitor.setting.pesticidepsychosis>
   <janitor.setting.haulass>Haul ass: the janitor is always running</janitor.setting.haulass>
-  <janitor.setting.sortcabinets>Janitors put misplaced items in labeled cabinets back where they belong</janitor.setting.sortcabinets>
+  <janitor.setting.sortcabinets>Janitors put misplaced items in labeled cabinets, storage labeled "To Sorting" where they belong</janitor.setting.sortcabinets>
 
   <janitor.labelmaker.title>Labels: [storage]</janitor.labelmaker.title>
-  <janitor.labelmaker.hint>Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it.</janitor.labelmaker.hint>
+  <janitor.labelmaker.hint>Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it. "To Sorting" has the janitor empty it and put everything away.</janitor.labelmaker.hint>
   <janitor.labelmaker.builtin>(built in)</janitor.labelmaker.builtin>
-  <janitor.labelmaker.tip>Aim at a cabinet, shelf or locker and click to label it.</janitor.labelmaker.tip>
+  <janitor.labelmaker.tip>Hold [[Aim]] and press [[Shoot]] on a cabinet, shelf or locker to label it</janitor.labelmaker.tip>
   <janitor.labelmaker.nolabels>no labels</janitor.labelmaker.nolabels>
-  <janitor.labelmaker.clicktolabel>click to change the labels</janitor.labelmaker.clicktolabel>
-  <janitor.labelmaker.getcloser>too far away</janitor.labelmaker.getcloser>
+  <janitor.labelmaker.clicktolabel>Hold [[Aim]] and press [[Shoot]] to change the labels</janitor.labelmaker.clicktolabel>
+  <janitor.labelmaker.presstolabel>Press [[Shoot]] to change the labels</janitor.labelmaker.presstolabel>
+  <janitor.labelmaker.getcloser>Too far away to label</janitor.labelmaker.getcloser>
   <janitor.labelmaker.toofar>[storage] is too far away to label.</janitor.labelmaker.toofar>
   <janitor.label.crewcab>Crew and personal items</janitor.label.crewcab>
   <janitor.label.engcab>Engineering and electrical</janitor.label.engcab>
@@ -44,6 +45,23 @@
   <janitor.label.foodcontainer>Food</janitor.label.foodcontainer>
   <janitor.label.fishcontainer>Fish and meat</janitor.label.fishcontainer>
   <janitor.label.plantcontainer>Plants and produce</janitor.label.plantcontainer>
+  <janitor.label.janitorunload>To Sorting</janitor.label.janitorunload>
+  <janitor.labeldesc.crewcab>Clothes, hats, ID cards, instruments, books and other personal things</janitor.labeldesc.crewcab>
+  <janitor.labeldesc.engcab>Tools, wires, circuit components, buttons and blueprints</janitor.labeldesc.engcab>
+  <janitor.labeldesc.storagecab>Refined materials: metals, plastic, rubber, chemicals</janitor.labeldesc.storagecab>
+  <janitor.labeldesc.mineralcab>Raw ores and minerals, unrefined</janitor.labeldesc.mineralcab>
+  <janitor.labeldesc.medcab>Medicine, bandages, syringes, prosthetics, health scanners</janitor.labeldesc.medcab>
+  <janitor.labeldesc.medfabcab>Plants, glands and fibers that medicine is made from</janitor.labeldesc.medfabcab>
+  <janitor.labeldesc.toxcab>Acids and poisons</janitor.labeldesc.toxcab>
+  <janitor.labeldesc.armcab>Ammunition, knives, spears, handcuffs</janitor.labeldesc.armcab>
+  <janitor.labeldesc.secarmcab>Guns, grenades, explosives and armor</janitor.labeldesc.secarmcab>
+  <janitor.labeldesc.ammoboxcontainer>Turret ammunition boxes and depth charges</janitor.labeldesc.ammoboxcontainer>
+  <janitor.labeldesc.divingcab>Diving masks, flares, flashlights, scooters, sonar beacons</janitor.labeldesc.divingcab>
+  <janitor.labeldesc.reactorcab>Fuel rods and reactor tools</janitor.labeldesc.reactorcab>
+  <janitor.labeldesc.foodcontainer>Meals and anything edible</janitor.labeldesc.foodcontainer>
+  <janitor.labeldesc.fishcontainer>Raw fish and creature meat</janitor.labeldesc.fishcontainer>
+  <janitor.labeldesc.plantcontainer>Fruit, plants and fertilizer</janitor.labeldesc.plantcontainer>
+  <janitor.labeldesc.janitorunload>The janitor takes everything out of here (crates on it included) and puts it where it belongs</janitor.labeldesc.janitorunload>
 
   <janitor.dialog.pests>Scurrywags! Hold still, you little pests...</janitor.dialog.pests>
   <janitor.dialog.pestkilled>Got one.</janitor.dialog.pestkilled>

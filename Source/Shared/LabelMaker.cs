@@ -137,7 +137,8 @@ namespace OutpostJanitor
             {
                 storageRefreshTimer = StorageRefreshInterval;
                 storageInSub.Clear();
-                storageInSub.AddRange(holder.Submarine.GetItems(alsoFromConnectedSubs: false).Where(StorageLabels.IsStorage));
+                //the shared list (kept for a few seconds) instead of going through every item in the sub again
+                storageInSub.AddRange(StorageLabels.GetStorageIn(holder.Submarine));
             }
 
             //the storage under the cursor (the same hit test as the link tool)
@@ -253,25 +254,48 @@ namespace OutpostJanitor
             }
         }
 
-        /// <summary>What the hint next to the cursor says: the cabinet's labels, or how to use the label maker.</summary>
+        /// <summary>
+        /// What the hint next to the cursor says, worded like the link tool's ("Hold [Aim] and press [Shoot]", with the player's
+        /// own keys): the label maker only works while aiming, so a plain "click" had players clicking without aiming.
+        /// Pointing at a cabinet: its labels and how to change them; otherwise, while held: how to use the label maker.
+        /// </summary>
         private string? GetCursorTip(Character holder)
+        {
+            //built again only when something it shows changes (it's asked for every frame)
+            var key = (hovered, hovered?.TagsVersion ?? -1, hovered != null && CanLabel(holder, hovered), holder.IsKeyDown(InputType.Aim), menuTarget);
+            if (cursorTipKey.Equals(key)) { return cachedTip; }
+            cursorTipKey = key;
+            cachedTip = BuildCursorTip(holder, key.Item3, key.Item4);
+            return cachedTip;
+        }
+
+        private (Item?, int, bool, bool, Item?) cursorTipKey = (null, -2, false, false, null);
+        private string? cachedTip;
+
+        private string? BuildCursorTip(Character holder, bool canLabel, bool aiming)
         {
             if (hovered != null && hovered != menuTarget)
             {
-                var labels = StorageLabels.GetLabels(hovered).Select(StorageLabels.GetName).ToList();
+                var labels = CurrentLabels(hovered).Select(StorageLabels.GetName).ToList();
                 string labelText = labels.Any() ? string.Join(", ", labels)
                     : TextManager.Get("janitor.labelmaker.nolabels").Fallback("no labels").Value;
-                string action = CanLabel(holder, hovered)
-                    ? TextManager.Get("janitor.labelmaker.clicktolabel").Fallback("click to change the labels").Value
-                    : TextManager.Get("janitor.labelmaker.getcloser").Fallback("too far away").Value;
-                return $"{hovered.Name}: {labelText} ({action})";
+                string action = !canLabel
+                    ? TextManager.Get("janitor.labelmaker.getcloser").Fallback("Too far away to label").Value
+                    : aiming
+                        ? WithKeys("janitor.labelmaker.presstolabel", "Press [[Shoot]] to change the labels")
+                        : WithKeys("janitor.labelmaker.clicktolabel", "Hold [[Aim]] and press [[Shoot]] to change the labels");
+                return $"{hovered.Name}: {labelText}\n{action}";
             }
-            if (menuTarget == null && holder.IsKeyDown(InputType.Aim))
+            if (menuTarget == null)
             {
-                return TextManager.Get("janitor.labelmaker.tip").Fallback("Aim at a cabinet, shelf or locker and click to label it.").Value;
+                return WithKeys("janitor.labelmaker.tip", "Hold [[Aim]] and press [[Shoot]] on a cabinet, shelf or locker to label it");
             }
             return null;
         }
+
+        /// <summary>A text with [Aim]/[Shoot] replaced by the keys the player has bound to them, as in the link tool's tip.</summary>
+        private static string WithKeys(string textId, string fallback)
+            => TextManager.ParseInputTypes(TextManager.Get(textId).Fallback(fallback)).Value;
 
         private void OpenMenu(Item storage, Vector2 screenPosition)
         {
@@ -292,11 +316,11 @@ namespace OutpostJanitor
             menuTagsVersion = storage.TagsVersion;
             refreshMenuAt = double.MaxValue;
 
-            var current = StorageLabels.GetLabels(storage).ToHashSet();
-            //the labels on offer, then any other label the storage has (built in, or from an outpost module)
-            var entries = StorageLabels.Offered.Select(l => l.Tag)
-                .Where(t => StorageLabels.PreferredTags.Contains(t))
-                .Concat(current.Where(t => StorageLabels.Offered.All(l => l.Tag != t)))
+            var current = CurrentLabels(storage).ToHashSet();
+            //unloading first, then the labels on offer, then any other label the storage has (built in, or from an outpost module)
+            var entries = new[] { StorageLabels.UnloadTag }
+                .Concat(StorageLabels.Offered.Select(l => l.Tag).Where(t => StorageLabels.PreferredTags.Contains(t)))
+                .Concat(current.Where(t => t != StorageLabels.UnloadTag && StorageLabels.Offered.All(l => l.Tag != t)))
                 .Distinct()
                 .ToList();
 
@@ -325,7 +349,7 @@ namespace OutpostJanitor
                 font: GUIStyle.SubHeadingFont, wrap: false)
             {
                 ToolTip = TextManager.Get("janitor.labelmaker.hint")
-                    .Fallback("Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it.")
+                    .Fallback("Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it. \"To Sorting\" has the janitor empty it and put everything away.")
             };
             new GUIButton(new RectTransform(new Vector2(0.12f, 1.0f), header.RectTransform), "X")
             {
@@ -345,12 +369,13 @@ namespace OutpostJanitor
                 {
                     name += " " + TextManager.Get("janitor.labelmaker.builtin").Fallback("(built in)").Value;
                 }
-                string contents = StorageLabels.DescribeContents(tag);
+                //a short description of what goes under the label; listing the items made the tooltips far too long
+                string description = StorageLabels.GetDescription(tag) ?? StorageLabels.DescribeContents(tag, max: 4);
                 var tickBox = new GUITickBox(new RectTransform(new Point(list.Content.Rect.Width, rowHeight), list.Content.RectTransform), name, font: GUIStyle.SmallFont)
                 {
                     Selected = current.Contains(tag),
                     Enabled = StorageLabels.CanChange(storage, tag, !current.Contains(tag)),
-                    ToolTip = string.IsNullOrEmpty(contents) ? tag.Value : $"{contents}\n[{tag.Value}]"
+                    ToolTip = string.IsNullOrEmpty(description) ? tag.Value : description
                 };
                 tickBox.OnSelected = box =>
                 {
@@ -358,6 +383,13 @@ namespace OutpostJanitor
                     return true;
                 };
             }
+        }
+
+        /// <summary>The storage's labels as the label maker shows them: the unload mark, then the labels items go by.</summary>
+        private static IEnumerable<Identifier> CurrentLabels(Item storage)
+        {
+            if (StorageLabels.IsUnload(storage)) { yield return StorageLabels.UnloadTag; }
+            foreach (Identifier tag in StorageLabels.GetLabels(storage)) { yield return tag; }
         }
 
         private void RequestChange(Item storage, Identifier tag, bool add)

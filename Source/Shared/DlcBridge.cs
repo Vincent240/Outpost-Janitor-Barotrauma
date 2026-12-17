@@ -237,5 +237,169 @@ namespace OutpostJanitor
             property.SetValue(workstation, resourceId);
             return true;
         }
+
+        //---- getting a campaign ready for removing the mod (janitoruninstall) ----
+
+        /// <summary>
+        /// Home &amp; Harbor's data for the outpost at a location, if the DLC has any. Unlike the DLC's GetPersistentOutpostData,
+        /// this never creates it: the DLC keeps it in the location's plugin extra fields under "PersistentOutpostData", and
+        /// extra fields are kept per plugin assembly, so they're read as the DLC's.
+        /// </summary>
+        public static object? GetExistingOutpostData(Location location)
+        {
+            if (FindType("HomeAndHarbor.PersistentOutpostData") is not Type dataType) { return null; }
+            return Barotrauma.Plugins.ExtraFieldExtensions.GetExtraFields(location, dataType.Assembly)
+                .TryGet("PersistentOutpostData", out object? data) && dataType.IsInstanceOfType(data) ? data : null;
+        }
+
+        /// <summary>The amount of one of an outpost's resources, or null if it has none (doesn't create the outpost's data).</summary>
+        public static float? GetResourceAmount(object outpostData, Identifier resourceId)
+            => GetResource(outpostData, resourceId) is object resource ? GetAmount(resource) : null;
+
+        /// <summary>
+        /// The workstation ids (the DLC saves them as "GeneratorId" on the component) of the items with this identifier among an
+        /// outpost's saved items. The DLC keeps the items of outposts that aren't loaded as XML (OutpostEntitiesElement).
+        /// </summary>
+        public static List<int> FindSavedGeneratorIds(object outpostData, Identifier itemIdentifier)
+        {
+            var ids = new List<int>();
+            if (outpostData.GetType().GetField("OutpostEntitiesElement", Instance)?.GetValue(outpostData) is not XElement entities)
+            {
+                return ids;
+            }
+            foreach (XElement item in entities.Descendants().Where(e => e.Name.LocalName.Equals("Item", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (((string?)item.Attribute("identifier"))?.ToIdentifier() != itemIdentifier) { continue; }
+                foreach (XElement component in item.Elements())
+                {
+                    string? id = component.Attributes()
+                        .FirstOrDefault(a => a.Name.LocalName.Equals("GeneratorId", StringComparison.OrdinalIgnoreCase))?.Value;
+                    if (int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value != 0) { ids.Add(value); }
+                }
+            }
+            return ids;
+        }
+
+        private static object? GetDwellerManager(object outpostData)
+            => outpostData.GetType().GetField("DwellerManager", Instance)?.GetValue(outpostData);
+
+        private static IEnumerable<object> GetDwellerInfos(object manager)
+            => manager.GetType().GetProperty("DwellerInfos", Instance)?.GetValue(manager) is IEnumerable infos
+                ? infos.Cast<object?>().Where(i => i != null).Cast<object>().ToList()
+                : Enumerable.Empty<object>();
+
+        private static int GetAssignedWorkstationId(object dwellerInfo)
+            => dwellerInfo.GetType().GetProperty("AssignedWorkstationId", Instance)?.GetValue(dwellerInfo) is int id ? id : 0;
+
+        /// <summary>The names of an outpost's dwellers assigned to one of these workstations (by the DLC's workstation id).</summary>
+        public static List<string> GetDwellersAssignedTo(object outpostData, ICollection<int> workstationIds)
+        {
+            if (GetDwellerManager(outpostData) is not object manager) { return new List<string>(); }
+            return GetDwellerInfos(manager)
+                .Where(info => workstationIds.Contains(GetAssignedWorkstationId(info)))
+                .Select(info => info.GetType().GetProperty("Name", Instance)?.GetValue(info) as string ?? "a dweller")
+                .ToList();
+        }
+
+        /// <summary>
+        /// Unassigns an outpost's dwellers from these workstations. Spawned dwellers go through the DLC's own
+        /// AssignCharacterToWorkstation(character, 0, ...) (0 = no workstation): it unassigns them from the workstation, which
+        /// drops the order it gave them, and tells the clients. Dwellers of outposts that aren't loaded only have the
+        /// assignment in their saved info, which is cleared directly. Returns how many were unassigned.
+        /// </summary>
+        public static int UnassignDwellers(object outpostData, ICollection<int> workstationIds)
+        {
+            if (GetDwellerManager(outpostData) is not object manager) { return 0; }
+            Type managerType = manager.GetType();
+            int count = 0;
+            MethodInfo? assign = managerType.GetMethod("AssignCharacterToWorkstation", Instance);
+            MethodInfo? findInfo = managerType.GetMethod("FindDwellerInfo", Instance, binder: null, new[] { typeof(Character) }, modifiers: null);
+            if (assign != null && findInfo != null && assign.GetParameters().Length == 4 &&
+                managerType.GetProperty("SpawnedCharacters", Instance)?.GetValue(manager) is IEnumerable spawned)
+            {
+                foreach (Character character in spawned.OfType<Character>().ToList())
+                {
+                    if (findInfo.Invoke(manager, new object[] { character }) is not object info ||
+                        !workstationIds.Contains(GetAssignedWorkstationId(info)))
+                    {
+                        continue;
+                    }
+                    //(character, newWorkstationId: 0 = none, createNetworkEvent, client: null = not asked for by a client)
+                    assign.Invoke(manager, new object?[] { character, 0, true, null });
+                    count++;
+                }
+            }
+            foreach (object info in GetDwellerInfos(manager))
+            {
+                if (!workstationIds.Contains(GetAssignedWorkstationId(info))) { continue; }
+                info.GetType().GetProperty("AssignedWorkstationId", Instance)?.SetValue(info, 0);
+                count++;
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Takes a resource the mod defines (the Squeaky Clean counter) out of an outpost's resources, and the happiness setter
+        /// that reads it out of the outpost's happiness, when <paramref name="apply"/> is set; returns whether the outpost has
+        /// either. Without the mod, the DLC can't load a saved resource it has no prefab for and logs an error every time the
+        /// campaign loads. The setter goes first: happiness asking for a resource that's missing logs errors too.
+        /// </summary>
+        public static bool RemoveModResource(object outpostData, Identifier resourceId, Identifier setterLogTag, bool apply)
+        {
+            bool found = false;
+            object? happiness = GetResource(outpostData, "happiness".ToIdentifier());
+            FieldInfo? settersField = happiness == null ? null : FindField(happiness.GetType(), "setters");
+            if (happiness != null && settersField?.GetValue(happiness) is IEnumerable setters)
+            {
+                List<object?> all = setters.Cast<object?>().ToList();
+                List<object?> kept = all
+                    .Where(s => !(s?.GetType().GetField("LogTextTag", Instance)?.GetValue(s) is Identifier tag && tag == setterLogTag))
+                    .ToList();
+                if (kept.Count < all.Count)
+                {
+                    found = true;
+                    if (apply) { settersField.SetValue(happiness, CreateLike(settersField.FieldType, kept)); }
+                }
+            }
+            object? manager = outpostData.GetType().GetProperty("ResourceManager", Instance)?.GetValue(outpostData);
+            if (manager?.GetType().GetField("ResourcesByIdentifier", Instance)?.GetValue(manager) is IDictionary resources &&
+                resources.Contains(resourceId))
+            {
+                found = true;
+                if (apply) { resources.Remove(resourceId); }
+            }
+            return found;
+        }
+
+        /// <summary>A field declared on the type or any base type (GetField doesn't find a base type's private fields).</summary>
+        private static FieldInfo? FindField(Type? type, string name)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                if (type.GetField(name, Instance | BindingFlags.DeclaredOnly) is FieldInfo field) { return field; }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// A new collection of <paramref name="collectionType"/> (a List&lt;T&gt; or an ImmutableArray&lt;T&gt;, as the DLC uses)
+        /// holding <paramref name="items"/>. ImmutableArray comes from the field type's own assembly: the game ships a newer
+        /// System.Collections.Immutable than the one the mod is built against.
+        /// </summary>
+        private static object CreateLike(Type collectionType, List<object?> items)
+        {
+            Type elementType = collectionType.GetGenericArguments().Single();
+            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(elementType))!;
+            items.ForEach(item => list.Add(item));
+            if (collectionType.IsAssignableFrom(list.GetType())) { return list; }
+            MethodInfo createRange = collectionType.Assembly.GetType("System.Collections.Immutable.ImmutableArray")?
+                .GetMethods(Static)
+                .FirstOrDefault(m => m.Name == "CreateRange" && m.GetParameters().Length == 1 &&
+                                     m.GetParameters()[0].ParameterType.IsGenericType &&
+                                     m.GetParameters()[0].ParameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>))?
+                .MakeGenericMethod(elementType)
+                ?? throw new MissingMethodException($"Can't make a {collectionType.Name}.");
+            return createRange.Invoke(null, new object[] { list })!;
+        }
     }
 }
