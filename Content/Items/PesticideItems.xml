@@ -36,11 +36,11 @@
 
     <!--
       firedamage is what clears infested vents: the vent loses firedamage x 0.01 infestation per second while sprayed,
-      so a fully developed nest takes about 5 seconds (a fifth of a can). hititems lets the spray reach the vent; items
+      so a fully developed nest takes about 2 seconds (less than a tenth of a can). hititems lets the spray reach the vent; items
       that aren't vents are unaffected, since the can has no effects for them.
     -->
     <RepairTool UsableIn="Both" range="380" spread="6" unskilledspread="6" barrelpos="11,25"
-                structurefixamount="0" levelwallfixamount="0" firedamage="20" extinguishamount="0"
+                structurefixamount="0" levelwallfixamount="0" firedamage="50" extinguishamount="0"
                 repairmultiple="true" repairmultiplewalls="false" hititems="true" targetforce="0">
       <!-- Same particle and spray speed as the fire extinguisher, tinted green and a little thinner. -->
       <ParticleEmitter particle="extinguisher" velocitymin="1000" velocitymax="1650" particlespersecond="80" colormultiplier="170,255,130,255" />
