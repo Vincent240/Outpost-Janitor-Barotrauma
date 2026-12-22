@@ -36,8 +36,8 @@ Cabinet labels stay: they're the game's own storage tags.
 
 1. In an outpost you own, open the building menu and get the **device catalog**. The Janitor's Station is listed with the DLC's other workstations. It costs 50 mk, 2 steel bars and 1 plastic.
 2. Place it, then assign a dweller to it in the dweller management screen. Their title becomes *Janitor*.
-3. The station is also a small supply locker (3 slots wide, 2 tall). The first time it's placed it comes stocked with a **sprayer**, two bottles of **ethanol** and two **pesticide cans**. Stations placed with an older version get whichever of the sprayer and the pesticide cans they're missing the first time a janitor works there. The janitor takes tools from this locker first. Keep ethanol coming, or the janitor will look elsewhere in the outpost (and say so when they can't find any).
-4. **Production:** the station works like the DLC's own workstations. For every work shift that passes while a janitor is assigned, it adds 0.2–0.5 pesticide cans to the outpost's **Basic Supplies**, until the outpost has 8 cans (0.2 at 0 mechanical skill, 0.5 at 100; the job trains the janitor's mechanical skill like other workstations train theirs). It's listed in the **Resources** tab, in the Workstations section of Basic Supplies, with what it produces. The cans appear in the outpost like other produced goods: in the station's locker while it has room.
+3. The station is also a small supply locker (3 slots wide, 2 tall). The top row has a slot each for a **sprayer**, **ethanol** and a **pesticide can**; the bottom row takes any of the janitor's supplies (those, welding tools and welding fuel). The first time it's placed it comes stocked with a **sprayer**, two bottles of **ethanol** and two **pesticide cans**. Stations placed with an older version get whichever of the sprayer and the pesticide cans they're missing the first time a janitor works there. The janitor takes tools from this locker first. Keep ethanol coming, or the janitor will look elsewhere in the outpost (and say so when they can't find any).
+4. **Production:** the station works like the DLC's own workstations. For every work shift that passes while a janitor is assigned, it adds 0.2–0.5 pesticide cans to the outpost's **Basic Supplies**, until the outpost has 8 cans (0.2 at 0 mechanical skill, 0.5 at 100; the job trains the janitor's mechanical skill like other workstations train theirs). It's listed in the **Resources** tab, in the Workstations section of Basic Supplies, with what it produces. The cans appear in the outpost like other produced goods: in the station's locker while it has room. With the **Janitors find scrap** setting on (it's off by default), a manned station also finds 0.5 **scrap** per work shift until the outpost has two full stacks (64, counting all the scrap you keep there), which turns up in storage with your other materials. Once it's found some, the scrap you keep in the outpost counts towards Basic Supplies too.
 5. **While you're away:** Home & Harbor dirties your outpost for the time you were gone (pets and flooding grime the walls, machines get oil splatter), then rolls for vent infestations based on how dirty each room is. If a janitor was assigned when you left, the station takes away **half** of that new dirt in between, so the infestation roll sees cleaner rooms and the janitor still has some scrubbing to do when you dock. Dirt that was already there when you left, and paint, are left alone. Docked submarines aren't cleaned (yours was away with you).
 6. **Squeaky Clean:** for every work shift a janitor is assigned while you're away, there's a **15% chance** the outpost earns the **Squeaky Clean** buff: **+5 happiness** for 8 work shifts. It's listed by name in the outpost's happiness breakdown while it lasts. It doesn't stack: earning it again only resets it to 8 shifts.
 
@@ -94,6 +94,7 @@ In the mod settings menu (the server's settings apply in multiplayer):
 | Haul ass: the janitor is always running (otherwise they only run after scurrywags) | Off |
 | Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way) | On |
 | Janitors put misplaced items in labeled cabinets, storage labeled "To Sorting" where they belong | On |
+| Janitors find scrap while they work (0.5 per work shift) | Off |
 
 You can tune more in `Content/Items/JanitorStation.xml`, on the `<JanitorStation>` element:
 
@@ -106,6 +107,8 @@ You can tune more in `Content/Items/JanitorStation.xml`, on the `<JanitorStation
 - `MaxDragTime`: how long the janitor drags a body before bagging it up on the spot.
 - `AwayDirtReduction`: how much of the dirt the outpost gets while you're away a manned station takes away (0.5 = half; 0 turns it off).
 - `SqueakyCleanChance`, `SqueakyCleanBonus`, `SqueakyCleanDuration`: the chance per work shift (0.15), how much happiness (5) and for how many work shifts (8). The bonus is read when the game loads its content.
+- `ScrapPerShift`: how much scrap a manned station finds per work shift with the setting on (0.5).
+- `ScrapMaxStacks`: the janitor stops finding scrap while the outpost has this many full stacks of it (2, which is 64).
 - `ResourceCategory`: the resource the station is listed under in the Resources tab (default `producedgoods`, which is Basic Supplies; the name shown in game works too).
 - `<CatalogItem catalog="devicecatalog" category="farming">` (on the item itself, not in `<JanitorStation>`): the price, materials and placement rules in the device catalog.
 
@@ -155,6 +158,8 @@ dotnet build Source/Server/OutpostJanitorServer.csproj -c Release -p:GameDir="<p
 The server project references `DedicatedServer.dll`, which is in the game folder next to `Barotrauma.dll`. One client DLL works on Windows, Linux and macOS.
 
 ## Changes
+
+**1.7.2:** The Janitor's Station's locker has its own slots for a sprayer, ethanol and a pesticide can in the top row, with icons; the bottom row takes any of the supplies. Lockers in existing saves are rearranged to fit when they load. New setting **Janitors find scrap** (off by default): a manned station finds 0.5 scrap per work shift, until the outpost has two full stacks. Fixes the pesticide cans in a new outpost disappearing the first time you came back to it: Home & Harbor didn't count them until the station had made one.
 
 **1.7.1:** Fixes the janitor locking themselves in containment chambers (and running out of air there): they now stay out of rooms whose only door switch is on the outside, so dirt, bodies and loose items in there are left alone.
 

@@ -24,7 +24,7 @@ dot-folders included), so keep them small.
 - `PluginInfo.xml`: client and server plugin assemblies (`bin/Client`, `bin/Server`, tracked in git because the mod
   ships them; rebuild before committing source changes).
 - `Content/Items/JanitorStation.xml`: the station (DLC `WorkstationComponent` with a DLC `ResourceGenerator` for production
-  + `JanitorStation` component + 3x2 `ItemContainer` locker + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
+  + `JanitorStation` component + 3x2 `ItemContainer` locker (top row dedicated: sprayer = main container, ethanol and can = `SubContainer`s; bottom row any supply) + item-level `CatalogItem` for the device catalog, cost 50 mk). Most tuning is attributes
   on `<JanitorStation>`.
 - `Content/Afflictions/JanitorAfflictions.xml`: `janitoronduty` buff (1.2 speed multiplier), icon `JanitorOnDuty.png`
   (128x128, user-supplied), default buff colour (strength-based gradient). Strength = seconds left (max 120, -1/s);
@@ -70,6 +70,9 @@ dot-folders included), so keep them small.
 - `JanitorStation.cs`: the station component: kits, worked shifts (saved `LastWorkShift`, `WasManned`; `ProductionBank`
   only delivers cans banked by pre-1.6 versions), Resources-tab category, records the outpost's walls in `OnMapLoaded`,
   `WorkstationHelper` (reflection on the DLC workstation).
+- `StationProduction.cs`: adds scrap (`ScrapPerShift`, up to `ScrapMaxStacks` = 2 full stacks as the DLC's `MaxItemCount`, setting `findscrap`, off by default) to the stations' DLC generators at run time
+  (loaded stations every 2 s, saved generators of other outposts at round start and when the setting changes; clients too, for the UI),
+  and keeps `workstation_goods` counting what they make (`DlcBridge.CountProducedItems`, see "Home & Harbor" below).
 - `OutpostUpkeep.cs`: work done while away, settled on arrival (halving new dirt + vent re-roll, Squeaky Clean roll).
 - `DlcBridge.cs`: reflection into the DLC's economy (outpost data, resource amounts, resource prefabs, the happiness
   setter injected for Squeaky Clean, `ResourceUIIdentifier`).
@@ -137,7 +140,10 @@ game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (new
 
 `.tools/servertests/run.sh [--only Name] [--repeat 4]` runs `JanitorTests.cs` on real, isolated dedicated servers (tool:
 `ClaudeMonitor/.tools/testserver`, a sibling mod folder). It uses a copy of the user's save "TEST HARBOUR - Janitor"
-(`JANITOR_TEST_SAVE` for another one). Build first. The whole suite takes about 3 minutes.
+(`JANITOR_TEST_SAVE` for another one). Build first. The whole suite takes about 2 minutes with `--jobs 6`.
+
+Added in 1.7.2: `LockerSlots`, `FindsScrap`, `FirstProductionKeepsCans` (`TripAway` calls the DLC's own leave/tick/arrive steps on the loaded
+outpost; it doesn't unload it or go through a save). All 14 tests pass on 1.7.2 (2026-12-22).
 
 Passing on 1.7.1 (2026-12-22): on duty + buff + `janitortest`, killing scurrywags, clearing a vent, scrubbing a room, a creature's
 corpse, tidying, two cabinet sorting jobs in a row, To Sorting, `janitoruninstall confirm` (the live round only, not
@@ -215,6 +221,13 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
   AmountAtMaxSkill=..><ItemResourceItem item=../>` inside `WorkstationComponent` (with `SkillIdentifier`). `workstation_goods`
   is part of the `producedgoods` CombinedResource; produced items are spawned in the outpost (preferred containers first).
   Since 1.29.3 `MaxItemCount` on `ProducedResource` pauses production while the outpost has that many of the items.
+- **`workstation_goods` deletes items it hasn't counted.** It has no item list, so it only counts items it already has an entry for
+  (`itemAmountsByIdentifier`). The first production of an item starts that entry at the fraction produced (and overwrites the count in
+  other resources that list the item: scrap is in `security_weaponammo`), and on arrival the DLC removes everything above the count. A new
+  outpost's 2 starter cans vanished this way (1.6.0 to 1.7.1; test `FirstProductionKeepsCans`), and scrap would have taken the
+  crew's stock. Give an entry to anything a generator makes before the first production; leaving the outpost then counts the real items.
+- `ItemContainer.OnMapLoaded` puts saved items back by slot index and drops what the slot doesn't take: changing slot rules needs the
+  saved `itemIds` rearranged first (`JanitorStation.MoveItemsToAllowedSlots`; components load in XML order, so it must stay above `ItemContainer`).
 - Happiness = `VariableResource` whose value comes from `<Setter>`s in its prefab XML (read when each outpost's resource is
   created, i.e. at campaign load); setters with a `LogTextTag` are listed by name in the happiness breakdown while active.
   Temporary effects (`AddTemporaryEffect`) are anonymous. A `SimpleResource` with `<Generation><Subtract constant="1"/>`
@@ -262,6 +275,7 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
   Suspects: the cabinet skipped (10 min after a failed job, `HumanAIController.UnsafeHulls`, `HasAccess`) or an exception
   in the scan (server console only). `janitorstatus` now says, while taking a break, when the next check is, the most
   misplaced labelled cabinet vs the limit, skipped cabinets and why, how the last job ended and the last error.
+- 1.7.2 is untested in game: the slot icons, the scrap line in the Resources tab, the setting reaching MP clients.
 - 1.7.0 sorting rework (user's list, 2026-12-17) is untested in game: tidying by labels (PreferredContainer), the To Sorting label (crate shelves too), labeled > unlabeled > crate order, threshold 1,
   short label descriptions. Watch for churn between the janitor and other bots' vanilla tidying.
 - The per-station `janitorstatus` (1.7.0) is untested in game: assignees found by reflection, the off-duty reasons. The user

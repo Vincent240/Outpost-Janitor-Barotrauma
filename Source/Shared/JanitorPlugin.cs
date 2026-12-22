@@ -43,6 +43,7 @@ namespace OutpostJanitor
         internal static BooleanSetting? HaulAss;
         internal static BooleanSetting? PesticidePsychosis;
         internal static BooleanSetting? SortCabinets;
+        internal static BooleanSetting? FindScrap;
 
 
         public void Init()
@@ -199,7 +200,7 @@ namespace OutpostJanitor
         }
 
         /// <summary>An attribute of the Janitor's Station's &lt;JanitorStation&gt; element (the first station prefab found).</summary>
-        private static float GetStationSetting(string attribute, float defaultValue)
+        internal static float GetStationSetting(string attribute, float defaultValue)
         {
             foreach (ItemPrefab prefab in ItemPrefab.Prefabs)
             {
@@ -285,6 +286,8 @@ namespace OutpostJanitor
             EnsureSqueakyCleanSetter();
             try
             {
+                StationProduction.Reset();
+                StationProduction.Update();
                 OutpostUpkeep.OnRoundStarted();
                 foreach (JanitorStation station in JanitorStation.Instances)
                 {
@@ -332,6 +335,12 @@ namespace OutpostJanitor
         private static void OnPreUpdate(float deltaTime)
         {
             JanitorPerf.BeginStep();
+            stationTimer -= deltaTime;
+            if (stationTimer <= 0.0f)
+            {
+                stationTimer = ProductionCheckInterval;
+                StationProduction.Update();
+            }
             if (!JanitorUtils.HasAuthority || GameMain.GameSession is not { IsRunning: true }) { return; }
             using var timing = JanitorPerf.Measure(JanitorPerf.Part.Hook);
             try
@@ -366,6 +375,7 @@ namespace OutpostJanitor
         }
         private static double nextPreUpdateErrorTime;
         private static float productionTimer;
+        private static float stationTimer;
         /// <summary>How often the stations' shift production is checked (cheap; work shifts only pass between rounds anyway).</summary>
         private const float ProductionCheckInterval = 2.0f;
 
@@ -406,7 +416,7 @@ namespace OutpostJanitor
             OutpostUpkeep.Reset();
             VentHelper.ClearCache();
             DlcBridge.ClearCache();
-            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = SortCabinets = null;
+            DisposeHumanCorpses = DisposePetCorpses = UseDeconstructors = JanitorChatter = HaulAss = PesticidePsychosis = SortCabinets = FindScrap = null;
             StorageLabels.ClearCache();
         }
 
@@ -426,6 +436,8 @@ namespace OutpostJanitor
                 "Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)");
             SortCabinets = AddSetting("sortcabinets", true,
                 "Janitors put misplaced items in labeled cabinets, storage labeled \"To Sorting\" where they belong");
+            FindScrap = AddSetting("findscrap", false,
+                "Janitors find scrap while they work (0.5 per work shift)");
 
             static BooleanSetting AddSetting(string id, bool defaultValue, string fallbackLabel)
             {

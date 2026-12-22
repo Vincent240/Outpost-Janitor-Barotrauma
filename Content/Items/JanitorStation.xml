@@ -45,6 +45,8 @@
       How the janitor works. Identifiers can also be tags; separate several with commas.
       While away: a manned station takes away AwayDirtReduction (half) of the dirt the outpost gets, and each work shift has a
       SqueakyCleanChance of earning the "Squeaky Clean" buff: SqueakyCleanBonus happiness for SqueakyCleanDuration shifts.
+      ScrapPerShift: scrap found per work shift while manned, if the mod setting for it is on (off by default), until the outpost has
+      ScrapMaxStacks full stacks of scrap (2 = 64, counting all the scrap in the outpost).
       ResourceCategory: the resource the station is listed under in the outpost's Resources tab (identifier or in-game name).
     -->
     <JanitorStation
@@ -63,17 +65,33 @@
       SqueakyCleanChance="0.15"
       SqueakyCleanBonus="5"
       SqueakyCleanDuration="8"
+      ScrapPerShift="0.5"
+      ScrapMaxStacks="2"
       ResourceCategory="producedgoods" />
 
     <!--
-      The supply locker: 3 slots wide, 2 tall, in a framed panel like a storage container. The janitor grabs tools from here
+      The supply locker: 3 slots wide, 2 tall, in a framed panel like a storage container. The top row has a slot each for a
+      sprayer, ethanol and a pesticide can (each SubContainer adds slots after the ItemContainer's own); the bottom row takes any
+      of the janitor's supplies. The janitor grabs tools from here
       first, and the pesticide cans the station produces appear here when there's room (the can's preferred container). Comes stocked the first time it's placed.
       (Stations placed before pesticide existed, or without a sprayer, get the missing ones the first time a janitor works there.)
     -->
-    <ItemContainer capacity="6" slotsperrow="3" canbeselected="true" hideitems="true" msg="ItemMsgInteractSelect"
+    <ItemContainer capacity="1" slotsperrow="3" canbeselected="true" hideitems="true" msg="ItemMsgInteractSelect"
       SpawnWithId="sprayer,ethanol,ethanol,pesticidecan,pesticidecan" SpawnWithIdOnce="true">
       <GuiFrame relativesize="0.2,0.25" anchor="Center" minsize="300,240" maxsize="460,360" style="ItemUI" />
-      <Containable items="sprayer,ethanol,pesticidecan,weldingequipment,weldingfuel" />
+      <SlotIcon slotindex="0" texture="Content/Items/InventoryIconAtlas2.png" sourcerect="128,256,64,64" origin="0.5,0.5" />
+      <SlotIcon slotindex="1" texture="Content/Items/InventoryIconAtlas.png" sourcerect="256,768,64,64" origin="0.5,0.5" />
+      <SlotIcon slotindex="2" texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" origin="0.5,0.5" />
+      <Containable items="sprayer" />
+      <SubContainer capacity="1">
+        <Containable items="ethanol" />
+      </SubContainer>
+      <SubContainer capacity="1">
+        <Containable items="pesticidecan" />
+      </SubContainer>
+      <SubContainer capacity="3">
+        <Containable items="sprayer,ethanol,pesticidecan,weldingequipment,weldingfuel" />
+      </SubContainer>
     </ItemContainer>
   </Item>
 </Items>

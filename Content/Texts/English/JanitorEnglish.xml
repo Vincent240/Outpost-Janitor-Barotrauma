@@ -20,6 +20,7 @@
   <janitor.setting.pesticidepsychosis>Pesticide spray gives people mild psychosis (janitors won't spray when someone's in the way)</janitor.setting.pesticidepsychosis>
   <janitor.setting.haulass>Haul ass: the janitor is always running</janitor.setting.haulass>
   <janitor.setting.sortcabinets>Janitors put misplaced items in labeled cabinets, storage labeled "To Sorting" where they belong</janitor.setting.sortcabinets>
+  <janitor.setting.findscrap>Janitors find scrap while they work (0.5 per work shift)</janitor.setting.findscrap>
 
   <janitor.labelmaker.title>Labels: [storage]</janitor.labelmaker.title>
   <janitor.labelmaker.hint>Bots tidying up, and the janitor, put items with a ticked label in here. Hover over a label to see what goes under it. "To Sorting" has the janitor empty it and put everything away.</janitor.labelmaker.hint>

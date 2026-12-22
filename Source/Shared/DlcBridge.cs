@@ -238,6 +238,96 @@ namespace OutpostJanitor
             return true;
         }
 
+        //---- workstation production (see StationProduction) ----
+
+        private const string ProducedResourceElement = "ProducedResource";
+
+        /// <summary>What the item's workstation produces (the DLC's ResourceGenerator), or null.</summary>
+        public static object? GetGenerator(Item item)
+            => WorkstationHelper.GetWorkstation(item) is ItemComponent workstation
+                ? workstation.GetType().GetProperty("ResourceGenerator", Instance)?.GetValue(workstation) : null;
+
+        /// <summary>The generators in an outpost's data that belong to items with this identifier: what produces while it isn't loaded.</summary>
+        public static List<object> GetSavedGenerators(object outpostData, Identifier itemIdentifier)
+            => outpostData.GetType().GetField("ResourceGenerators", Instance)?.GetValue(outpostData) is IEnumerable generators
+                ? generators.Cast<object>().Where(g => g.GetType().GetProperty("ItemPrefabIdentifier", Instance)?.GetValue(g) is Identifier id && id == itemIdentifier).ToList()
+                : new List<object>();
+
+        /// <summary>Has the generator produce this many of an item per work shift, on top of what's in the station's XML, while the outpost has fewer than the maximum (0 or less per shift = doesn't produce it).</summary>
+        public static void SetProduction(object generator, Identifier resourceId, Identifier item, float amountPerShift, int maxItemCount)
+        {
+            if (generator.GetType().GetField("ProducedResourcesList", Instance)?.GetValue(generator) is not IList produced) { return; }
+            for (int i = produced.Count - 1; i >= 0; i--)
+            {
+                var (resource, items) = DescribeProduced(produced[i]!);
+                if (resource != resourceId || items.Count != 1 || items[0] != item) { continue; }
+                if (amountPerShift > 0.0f) { return; }
+                produced.RemoveAt(i);
+            }
+            if (amountPerShift <= 0.0f) { return; }
+            var element = new XElement(ProducedResourceElement,
+                new XAttribute("identifier", resourceId.Value),
+                new XAttribute("amount", amountPerShift.ToString(CultureInfo.InvariantCulture)),
+                new XAttribute("MaxItemCount", maxItemCount),
+                new XElement("ItemResourceItem", new XAttribute("item", item.Value)));
+            object entry = produced.GetType().GetGenericArguments().Single()
+                .GetMethod("FromXml", Static, binder: null, new[] { typeof(XElement), typeof(string) }, modifiers: null)?
+                .Invoke(null, new object[] { element, "Outpost Janitor" })
+                ?? throw new MissingMethodException("Home & Harbor's ProducedResource.FromXml is missing.");
+            produced.Add(entry);
+        }
+
+        private static (Identifier Resource, List<Identifier> Items) DescribeProduced(object produced)
+        {
+            Type type = produced.GetType();
+            return (type.GetProperty("Identifier", Instance)?.GetValue(produced) is Identifier resource ? resource : Identifier.Empty,
+                type.GetProperty("ItemResourceAddedItems", Instance)?.GetValue(produced) is Dictionary<Identifier, float> items ? items.Keys.ToList() : new List<Identifier>());
+        }
+
+        /// <summary>
+        /// Makes sure the outpost's resources know how many there are of the items a generator produces. A resource without a list of
+        /// items of its own (workstation_goods) only counts an item once it has produced some. The first time it does, it takes
+        /// the outpost to have none: the DLC then removes the ones that were there when you come back (its other resources that count
+        /// the item are set to the same number, too). An item it already has an entry for is counted whenever you leave.
+        /// </summary>
+        public static void CountProducedItems(object outpostData, object generator)
+        {
+            if (generator.GetType().GetField("ProducedResourcesList", Instance)?.GetValue(generator) is not IList produced) { return; }
+            foreach (object entry in produced)
+            {
+                var (resourceId, items) = DescribeProduced(entry);
+                if (items.Count == 0 || GetResource(outpostData, resourceId) is not object resource || GetItemAmounts(resource) is not { } amounts) { continue; }
+                foreach (Identifier item in items)
+                {
+                    if (!amounts.ContainsKey(item)) { amounts[item] = CountStoredItems(outpostData, item) / GetItemRatio(resource); }
+                }
+            }
+        }
+
+        /// <summary>How many of an item the outpost had when it was left: the DLC's count if one of its resources has one, or else the saved items.</summary>
+        private static float CountStoredItems(object outpostData, Identifier item)
+        {
+            object? manager = outpostData.GetType().GetProperty("ResourceManager", Instance)?.GetValue(outpostData);
+            object? resources = manager?.GetType().GetProperty("Resources", Instance)?.GetValue(manager) ?? FindField(manager?.GetType(), "Resources")?.GetValue(manager);
+            float? counted = null;
+            foreach (object resource in (resources as IEnumerable ?? Array.Empty<object>()).Cast<object>())
+            {
+                if (GetItemAmounts(resource)?.TryGetValue(item, out float amount) is true) { counted = Math.Max(counted ?? 0.0f, amount * GetItemRatio(resource)); }
+            }
+            if (counted != null) { return counted.Value; }
+            return outpostData.GetType().GetField("OutpostEntitiesElement", Instance)?.GetValue(outpostData) is XElement entities
+                ? entities.Descendants().Count(e => e.Name.LocalName.Equals("Item", StringComparison.OrdinalIgnoreCase) && ((string?)e.Attribute("identifier"))?.ToIdentifier() == item)
+                : 0.0f;
+        }
+
+        /// <summary>The items an ItemResource counts, in units of the resource; null for other kinds of resources.</summary>
+        private static Dictionary<Identifier, float>? GetItemAmounts(object resource)
+            => FindField(resource.GetType(), "itemAmountsByIdentifier")?.GetValue(resource) as Dictionary<Identifier, float>;
+
+        /// <summary>How many items one unit of the resource stands for.</summary>
+        private static float GetItemRatio(object resource)
+            => resource.GetType().GetProperty("ItemRatio", Instance)?.GetValue(resource) is float ratio && ratio > 0.0f ? ratio : 1.0f;
+
         //---- getting a campaign ready for removing the mod (janitoruninstall) ----
 
         /// <summary>

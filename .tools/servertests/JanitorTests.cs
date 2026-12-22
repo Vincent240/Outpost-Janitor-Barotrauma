@@ -182,7 +182,195 @@ namespace ServerTests
             g.Check(!janitor.IsDead, "the dweller is fine");
         }
 
+        // ---------- production while away ----------
+
+        /// <summary>
+        /// The DLC's workstation_goods only tracks items a workstation has already produced. The first can made in a new outpost used to
+        /// set the count to a fraction of a can, and coming back removed the cans that were there already.
+        /// </summary>
+        public static IEnumerable<Wait> FirstProductionKeepsCans(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            Item station = Station(g);
+            ForgetItem(g, "pesticidecan");
+            RemoveAll(g, "pesticidecan");
+            var cans = new List<Item>();
+            yield return g.Pause(1);
+            for (int i = 0; i < 2; i++) { Spawn("pesticidecan", station, cans); }
+            yield return g.Until(() => cans.Count == 2, 5, "the outpost has 2 pesticide cans, and has never made any");
+            yield return g.Pause(5);
+            TripAway(g, shifts: 1);
+            yield return g.Pause(2);
+            int left = CountInOutpost(g, "pesticidecan");
+            g.Check(left >= 2, $"both are still there after a shift away ({left})");
+        }
+
+        /// <summary>The setting adds scrap to the station's production, and the scrap that's already in the outpost stays.</summary>
+        public static IEnumerable<Wait> FindsScrap(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            string Produces() => string.Join(", ", Produced(Station(g)));
+            g.Check(!Produces().Contains("scrap"), $"off by default ({Produces()})");
+            RemoveAll(g, "scrap");
+            ForgetItem(g, "scrap");
+            yield return g.Pause(1);
+            Item cabinet = Cabinets(g).First();
+            Empty(cabinet);
+            yield return g.Pause(1);
+            var scrap = new List<Item>();
+            for (int i = 0; i < 5; i++) { Spawn("scrap", cabinet, scrap); }
+            yield return g.Until(() => scrap.Count == 5, 5, "the outpost has 5 scrap");
+            SetFindScrap(true);
+            yield return g.Until(() => Produces().Contains("0.5 scrap"), 5, "turning the setting on adds 0.5 scrap per shift");
+            TripAway(g, shifts: 1);
+            yield return g.Pause(1);
+            g.Check(CountInOutpost(g, "scrap") == 5, $"after 1 shift there are still 5 ({CountInOutpost(g, "scrap")})");
+            TripAway(g, shifts: 3);
+            yield return g.Pause(1);
+            g.Check(CountInOutpost(g, "scrap") == 7, $"after 3 more there are 7 ({CountInOutpost(g, "scrap")})");
+            //turned on while the outpost isn't loaded: only the DLC's other resources know how much scrap there is
+            TripAway(g, shifts: 2, afterLeaving: () => { ForgetItem(g, "scrap"); UpdateProduction(); });
+            yield return g.Pause(1);
+            g.Check(CountInOutpost(g, "scrap") == 8, $"turned on while away: 2 more shifts make 8 ({CountInOutpost(g, "scrap")})");
+            for (int i = 0; i < 55; i++) { Spawn("scrap", cabinet, scrap); }
+            yield return g.Until(() => CountInOutpost(g, "scrap") == 63, 5, "the outpost has 63 scrap");
+            TripAway(g, shifts: 8);
+            yield return g.Pause(1);
+            g.Check(CountInOutpost(g, "scrap") == 64, $"8 more shifts stop at 2 full stacks, 64 ({CountInOutpost(g, "scrap")})");
+            SetFindScrap(false);
+            yield return g.Until(() => !Produces().Contains("scrap"), 5, "turning it off stops it");
+            g.Check(Produces().Contains("pesticidecan"), $"the cans are still made ({Produces()})");
+        }
+
+        // ---------- the station's locker ----------
+
+        public static IEnumerable<Wait> LockerSlots(Game g)
+        {
+            yield return g.Until(() => FindJanitor(g) != null, 30, "the round is on");
+            Item? station = null;
+            Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["janitorstation"], Floor(Rooms(g).First()) + new Vector2(0, 60), g.Outpost, onSpawned: i => station = i);
+            yield return g.Until(() => station != null && station.OwnInventory.AllItems.Count() == 5, 10, "a new station comes stocked with 5 items");
+            Inventory inventory = station!.OwnInventory;
+            string Slots() => string.Join(" | ", Enumerable.Range(0, inventory.Capacity).Select(i => string.Join("+", inventory.GetItemsAt(i).Select(it => it.Prefab.Identifier.Value))));
+            g.Check(Slots() == "sprayer | ethanol+ethanol | pesticidecan | pesticidecan |  | ", $"each in its slot: {Slots()}");
+
+            string[] ids = { "sprayer", "ethanol", "pesticidecan", "weldingtool", "weldingfueltank", "steel" };
+            var locker = station.GetComponent<ItemContainer>();
+            string Takes(int slot) => string.Join("+", ids.Where(id => locker.CanBeContained(ItemPrefab.Prefabs[id], slot)));
+            string all = "sprayer+ethanol+pesticidecan+weldingtool+weldingfueltank";
+            string expected = $"sprayer | ethanol | pesticidecan | {all} | {all} | {all}";
+            string takes = string.Join(" | ", Enumerable.Range(0, 6).Select(Takes));
+            g.Check(takes == expected, $"slots take: {takes}");
+
+            //an older save with everything in the other order: can, ethanol x2, can, sprayer
+            var saved = inventory.AllItems.ToList();
+            Item[] cans = saved.Where(i => i.Prefab.Identifier == "pesticidecan").ToArray(), ethanol = saved.Where(i => i.Prefab.Identifier == "ethanol").ToArray();
+            Item sprayer = saved.First(i => i.Prefab.Identifier == "sprayer");
+            foreach (Item item in saved) { inventory.RemoveItem(item); }
+            List<ushort> Ids(params Item[] items) => items.Select(i => i.ID).ToList();
+            typeof(ItemContainer).GetField("itemIds", Any)!.SetValue(locker, new[] { Ids(cans[0]), Ids(sprayer), Ids(ethanol), Ids(), Ids(cans[1]), Ids() });
+            station.OnMapLoaded();
+            g.Note($"loaded from the older save: {Slots()}");
+            g.Check(saved.All(i => i.ParentInventory == inventory), "nothing fell out");
+        }
+
         // ---------- helpers ----------
+
+        private static Item Station(Game g) => Item.ItemList.First(i => i.Submarine == g.Outpost && i.Prefab.Identifier == "janitorstation" && !i.Removed);
+
+        private static int CountInOutpost(Game g, string id) =>
+            Item.ItemList.Count(i => i.Prefab.Identifier == id && i.Submarine == g.Outpost && !i.Removed && i.GetRootInventoryOwner() is not Character);
+
+        private static void RemoveAll(Game g, string id)
+        {
+            foreach (Item item in Item.ItemList.Where(i => i.Prefab.Identifier == id && i.Submarine == g.Outpost).ToList()) { Entity.Spawner.AddEntityToRemoveQueue(item); }
+        }
+
+        private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+        private static object OutpostData()
+        {
+            Type type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("HomeAndHarbor.PersistentOutpostData")).First(t => t != null)!;
+            return type.GetMethod("GetPersistentOutpostData", Any, null, new[] { typeof(Location) }, null)!.Invoke(null, new object[] { GameMain.GameSession.Campaign!.Map.CurrentLocation })!;
+        }
+
+        private static object Manager(object data) => data.GetType().GetProperty("ResourceManager", Any)!.GetValue(data)!;
+        private static List<object> Resources(object data)
+        {
+            object manager = Manager(data);
+            object? all = manager.GetType().GetProperty("Resources", Any)?.GetValue(manager) ?? manager.GetType().GetField("Resources", Any)?.GetValue(manager);
+            return ((System.Collections.IEnumerable)all!).Cast<object>().ToList();
+        }
+
+        /// <summary>Item amounts by resource, for the resources that count items (in units of the resource).</summary>
+        private static IEnumerable<(string Resource, Dictionary<Identifier, float> Amounts)> ItemAmounts(object data)
+        {
+            foreach (object resource in Resources(data).Where(r => r.GetType().Name == "ItemResource"))
+            {
+                yield return (resource.GetType().GetProperty("Identifier", Any)?.GetValue(resource)?.ToString() ?? resource.GetType().GetField("Identifier", Any)?.GetValue(resource)?.ToString() ?? "?",
+                    (Dictionary<Identifier, float>)resource.GetType().GetField("itemAmountsByIdentifier", Any)!.GetValue(resource)!);
+            }
+        }
+
+        /// <summary>As if no workstation had ever produced this.</summary>
+        private static void ForgetItem(Game g, string id)
+        {
+            foreach (var (_, amounts) in ItemAmounts(OutpostData()).Where(r => r.Resource == "workstation_goods")) { amounts.Remove(id.ToIdentifier()); }
+        }
+
+        private static IEnumerable<string> Produced(Item station)
+        {
+            object generator = Generator(station);
+            foreach (object entry in (System.Collections.IEnumerable)generator.GetType().GetField("ProducedResourcesList", Any)!.GetValue(generator)!)
+            {
+                var items = (Dictionary<Identifier, float>)entry.GetType().GetProperty("ItemResourceAddedItems", Any)!.GetValue(entry)!;
+                yield return FormattableString.Invariant($"{entry.GetType().GetProperty("Amount", Any)!.GetValue(entry)} {string.Join("/", items.Keys)}");
+            }
+        }
+
+        private static Type ModType(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("OutpostJanitor." + name)).First(t => t != null)!;
+        private static void SetFindScrap(bool on) =>
+            ((Barotrauma.Plugins.BooleanSetting)ModType("JanitorPlugin").GetField("FindScrap", Any)!.GetValue(null)!).Value = on;
+        private static void UpdateProduction()
+        {
+            ModType("StationProduction").GetMethod("Reset", Any)!.Invoke(null, null);
+            ModType("StationProduction").GetMethod("Update", Any)!.Invoke(null, null);
+        }
+
+        private static object Generator(Item station)
+        {
+            ItemComponent workstation = station.Components.First(c => c.GetType().Name == "WorkstationComponent");
+            return workstation.GetType().GetProperty("ResourceGenerator", Any)!.GetValue(workstation)!;
+        }
+
+        /// <summary>What the DLC does to the outpost's items when you leave, work shifts pass and you come back (without unloading the outpost).</summary>
+        private static void TripAway(Game g, int shifts, Action? afterLeaving = null)
+        {
+            object data = OutpostData();
+            void Call(object resource, string method)
+            {
+                var info = resource.GetType().GetMethod(method, Any)!;
+                info.Invoke(resource, info.GetParameters().Select((p, i) => i == 0 ? g.Outpost : i == 1 ? data : p.DefaultValue).ToArray());
+            }
+            foreach (object resource in Resources(data)) { Call(resource, "OnOutpostExited"); }
+            afterLeaving?.Invoke();
+            object generator = Generator(Station(g));
+            g.Note($"generator active: {generator.GetType().GetProperty("IsActive", Any)!.GetValue(generator)}");
+            for (int i = 0; i < shifts; i++)
+            {
+                generator.GetType().GetMethod("Tick", Any)!.Invoke(generator, new object[] { data, new Dictionary<Identifier, float>() });
+            }
+            foreach (var (resource, amounts) in ItemAmounts(data))
+            {
+                foreach (string id in new[] { "pesticidecan", "scrap" })
+                {
+                    if (amounts.TryGetValue(id.ToIdentifier(), out float amount)) { g.Note($"away: {resource} has {amount:0.00} {id}"); }
+                }
+            }
+            foreach (object resource in Resources(data)) { Call(resource, "OnOutpostEntered"); }
+        }
+
 
         /// <summary>Gets everything that would distract the janitor out of the way and waits until they're on duty.</summary>
         private static IEnumerable<Wait> StartDuty(Game g, bool prepare = true)

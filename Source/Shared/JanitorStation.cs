@@ -63,6 +63,14 @@ namespace OutpostJanitor
         [Serialize(8, IsPropertySaveable.No, description: "How many work shifts the Squeaky Clean buff lasts.")]
         public int SqueakyCleanDuration { get; set; } = 8;
 
+        [Serialize(0.5f, IsPropertySaveable.No,
+            description: "How much scrap a manned station finds per work shift, if the \"Janitors find scrap\" setting is on (see StationProduction).")]
+        public float ScrapPerShift { get; set; } = 0.5f;
+
+        [Serialize(2.0f, IsPropertySaveable.No,
+            description: "The janitor stops finding scrap while the outpost has this many full stacks of it (all the scrap in the outpost counts).")]
+        public float ScrapMaxStacks { get; set; } = 2.0f;
+
         [Serialize("producedgoods", IsPropertySaveable.No,
             description: "The resource the station is listed under in the outpost's Resources tab (in its Workstations section): " +
                          "a resource identifier, or its name as shown in the game.")]
@@ -197,6 +205,7 @@ namespace OutpostJanitor
             string manned = WorkstationHelper.GetAssignedCount(item) > 0
                 ? "manned (produces into Basic Supplies each work shift, like the DLC's workstations)"
                 : "not manned (produces nothing)";
+            if (JanitorPlugin.FindScrap is { Value: true }) { manned += $", finds {ScrapPerShift:0.##} scrap per work shift while manned"; }
             string banked = "";
             if (ProductionBank >= 1.0f)
             {
@@ -256,11 +265,48 @@ namespace OutpostJanitor
             base.OnMapLoaded();
             try
             {
+                MoveItemsToAllowedSlots();
+            }
+            catch (Exception e)
+            {
+                JanitorSafety.LogOnce("[Outpost Janitor] Couldn't rearrange a Janitor's Station's locker for its new slots.", e);
+            }
+            try
+            {
                 OutpostUpkeep.RecordOutpostOnLoad();
             }
             catch (Exception e)
             {
                 JanitorSafety.LogOnce("[Outpost Janitor] Couldn't record the outpost's walls as it loaded.", e);
+            }
+        }
+
+        private static readonly FieldInfo? savedSlotsField = typeof(ItemContainer).GetField("itemIds", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        /// <summary>
+        /// The locker's top row only takes certain items (since 1.7.2), and the game puts saved items back in the slot they were in,
+        /// or drops them if it doesn't take them. So before the locker loads (it's after this component in the XML), move what
+        /// an older save has in the wrong slot to a free one. Runs on the server and clients alike: they load the same save.
+        /// </summary>
+        private void MoveItemsToAllowedSlots()
+        {
+            var locker = item.GetComponent<ItemContainer>();
+            if (locker == null || savedSlotsField?.GetValue(locker) is not List<ushort>[] slots) { return; }
+            bool Allowed(List<ushort> ids, int slot) => ids.All(id => Entity.FindEntityByID(id) is not Item it || locker.CanBeContained(it, slot));
+
+            int count = Math.Min(slots.Length, locker.Inventory.Capacity);
+            var misplaced = new List<List<ushort>>();
+            for (int i = 0; i < count; i++)
+            {
+                if (slots[i] == null || slots[i].Count == 0 || Allowed(slots[i], i)) { continue; }
+                misplaced.Add(slots[i]);
+                slots[i] = new List<ushort>();
+            }
+            foreach (List<ushort> ids in misplaced)
+            {
+                int free = Enumerable.Range(0, count).FirstOrDefault(i => (slots[i] == null || slots[i].Count == 0) && Allowed(ids, i), -1);
+                //no room: leave them to be dropped, the janitor tidies them up
+                if (free >= 0) { slots[free] = ids; }
             }
         }
 
