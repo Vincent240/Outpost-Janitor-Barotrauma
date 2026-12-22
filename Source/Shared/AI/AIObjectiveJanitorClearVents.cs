@@ -65,7 +65,7 @@ namespace OutpostJanitor
             if (JanitorClaims.IsClaimedByOther(item, character)) { return false; }
             if (item.CurrentHull.FireSources.Any()) { return false; }
             if (CountPests(character, item.CurrentHull) >= MaxPestsInRoom) { return false; }
-            return true;
+            return !RoomExits.IsTrap(item.CurrentHull, character);
         }
 
         internal static int CountPests(Character character, Hull hull)

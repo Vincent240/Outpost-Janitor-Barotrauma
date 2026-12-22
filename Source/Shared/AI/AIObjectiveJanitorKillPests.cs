@@ -54,6 +54,9 @@ namespace OutpostJanitor
         }
 
         protected override bool IsValidTarget(Character pest)
+            => IsReachablePest(pest) && !RoomExits.IsTrap(pest.CurrentHull, character);
+
+        private bool IsReachablePest(Character pest)
         {
             if (pest.Removed || pest.IsDead || pest == character) { return false; }
             if (!PestHelper.IsPest(pest)) { return false; }
@@ -64,8 +67,11 @@ namespace OutpostJanitor
             return true;
         }
 
-        /// <summary>Can this duty deal with the pest (or is another janitor already on it)?</summary>
-        internal bool CanHandle(Character pest) => IsValidTarget(pest) || JanitorClaims.IsClaimedByOther(pest, character);
+        /// <summary>
+        /// Can this duty deal with the pest (or is another janitor already on it)? One in a room the janitor couldn't get out of counts
+        /// too: otherwise the game's own combat behavior would send them in after it.
+        /// </summary>
+        internal bool CanHandle(Character pest) => IsReachablePest(pest) || JanitorClaims.IsClaimedByOther(pest, character);
 
         protected override AIObjective ObjectiveConstructor(Character target)
             => new AIObjectiveJanitorKillPest(character, objectiveManager, janitor, target) { SourceObjective = this };

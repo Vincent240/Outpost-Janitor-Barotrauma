@@ -7,7 +7,8 @@ a visible 20% "Janitor on duty" speed buff). The station produces pesticide cans
 takes away half the dirt the outpost gets while the player is away, and can earn the outpost the "Squeaky Clean" happiness buff.
 
 The user plays and **hosts multiplayer** (campaign on their own server), publishes the mod on the Steam Workshop, and
-tests in game themselves. Nothing has been tested in game by Claude; treat behaviour claims accordingly.
+tests in game themselves. Claude can test the server side with `.tools/servertests/run.sh` (see "Server tests"); anything
+players see (GUI, outlines, sprites) and MP syncing is only ever tested by the user.
 
 ## Layout
 
@@ -77,6 +78,9 @@ dot-folders included), so keep them small.
   submarine; `outpost`/`submarine` lists dirty rooms).
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
+- `RoomExits.cs`: `IsTrap(room, character)`: could the janitor get from that room back to the one they're in, using only door
+  switches in rooms they reach on the way (same rules as the game's `CanAccessDoor`)? Checked by every duty's target search and
+  `StorageLabels.WhyUnusable`; cached 5 s. Pests in such rooms still count for `CanHandle`, or the game's combat AI goes in.
 - `PesticideMist.cs`: psychosis for people in the spray's path.
 - `StorageLabels.cs`: storage labels = container tags that items list in `PreferredContainer` primary/secondary (offered list,
   `IsStorage`, `IsMisplaced`, `Apply` via the `Tags` property, which always keeps prefab tags). Machines carry preferred
@@ -128,6 +132,22 @@ game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (new
 `OutpostJanitor.props` references the game's own copies (when present in GameDir). 1.6.1 is the first SDK build done here;
 1.6.0's DLLs came from a throwaway Roslyn host (game's Roslyn 4.14 + runtime implementation assemblies) and referenced
 `System.Private.CoreLib` instead of `System.Runtime`.
+
+## Server tests
+
+`.tools/servertests/run.sh [--only Name] [--repeat 4]` runs `JanitorTests.cs` on real, isolated dedicated servers (tool:
+`ClaudeMonitor/.tools/testserver`, a sibling mod folder). It uses a copy of the user's save "TEST HARBOUR - Janitor"
+(`JANITOR_TEST_SAVE` for another one). Build first. The whole suite takes about 3 minutes.
+
+Passing on 1.7.1 (2026-12-22): on duty + buff + `janitortest`, killing scurrywags, clearing a vent, scrubbing a room, a creature's
+corpse, tidying, two cabinet sorting jobs in a row, To Sorting, `janitoruninstall confirm` (the live round only, not
+reloading the save without the mod).
+
+Found by these tests and fixed in 1.7.1 (2026-12-22; 1.6.5 on the Workshop has no such check): the janitor scrubbed a containment
+chamber (door tag `containmentdoor`, only switch outside), the door was shut behind them, every path was unreachable from then
+on, the station's order got dropped and the air ran down ("couldn't reach <cabinet>", then "assigned, but the station hasn't given
+them its order yet"). `RoomExits.IsTrap` now keeps every duty out of rooms the janitor couldn't get back from
+(`IsNotTrappedInContainment`; failed 3 of 4 runs before, 0 of 4 after).
 
 ## Releasing (the user's routine)
 
@@ -234,7 +254,9 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
 
 ## Open questions / unverified
 
-- 1.7.0 sorting stalls (user, 2026-12-16): after the first job (02:29-02:30, ended "No room anywhere for the rest") the
+("Untested in game" below predates the server tests above; what those cover has now run on a server.)
+
+- (Not reproduced by `SortsCabinetsTwice`, 2026-12-22.) 1.7.0 sorting stalls (user, 2026-12-16): after the first job (02:29-02:30, ended "No room anywhere for the rest") the
   janitor stayed "taking a break" although cabinet 4385 was messy by the rules (6+ of 20 slots misplaced, whatever its
   labels) and they were reassigned twice. Cause unknown; not abandonment (the game resets an objective in `OnSelected`).
   Suspects: the cabinet skipped (10 min after a failed job, `HumanAIController.UnsafeHulls`, `HasAccess`) or an exception

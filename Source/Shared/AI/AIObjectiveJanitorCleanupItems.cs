@@ -36,6 +36,9 @@ namespace OutpostJanitor
             base.FindTargets();
         }
 
+        protected override bool IsValidTarget(Item target)
+            => base.IsValidTarget(target) && !RoomExits.IsTrap(target.CurrentHull, character);
+
         public AIObjectiveJanitorCleanupItems(Character character, AIObjectiveManager objectiveManager)
             : base(character, objectiveManager, prioritizedItem: null) { }
 

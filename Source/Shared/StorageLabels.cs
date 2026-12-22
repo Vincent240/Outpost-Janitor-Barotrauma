@@ -197,6 +197,7 @@ namespace OutpostJanitor
             if (!storage.HasAccess(character) || !storage.IsInteractable(character)) { return "out of the janitor's reach"; }
             if (storage.CurrentHull.FireSources.Any()) { return "in a room on fire"; }
             if (character.AIController is HumanAIController ai && ai.UnsafeHulls.Contains(storage.CurrentHull)) { return "in a room bots think is unsafe"; }
+            if (RoomExits.IsTrap(storage.CurrentHull, character)) { return "in a room the janitor couldn't get out of"; }
             return null;
         }
 

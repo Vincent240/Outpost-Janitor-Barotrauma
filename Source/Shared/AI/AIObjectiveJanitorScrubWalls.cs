@@ -70,6 +70,7 @@ namespace OutpostJanitor
             //only dirt the janitor can do something about: splatter that can't be scrubbed would send them back to the room forever
             //(any splatter that can be cleaned is enough; without any, the room's grime has to reach the minimum)
             if (GrimeHelper.CountCleanableDecals(hull) == 0 && hull.AverageDirtiness < janitor.Config.MinRoomDirtiness) { return false; }
+            if (RoomExits.IsTrap(hull, character)) { return false; }
             return !JanitorUtils.AnyEnemiesIn(character, hull);
         }
 

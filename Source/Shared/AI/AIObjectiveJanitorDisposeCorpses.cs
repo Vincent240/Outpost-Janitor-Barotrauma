@@ -74,6 +74,7 @@ namespace OutpostJanitor
             if (JanitorClaims.IsClaimedByOther(corpse, character)) { return false; }
             if (corpse.CurrentHull.FireSources.Any()) { return false; }
             if (HumanAIController.UnsafeHulls.Contains(corpse.CurrentHull)) { return false; }
+            if (RoomExits.IsTrap(corpse.CurrentHull, character)) { return false; }
 
             var deathTime = firstSeenDead.GetValue(corpse, _ => new StrongBox<double>(Timing.TotalTime));
             return Timing.TotalTime - deathTime.Value >= janitor.Config.CorpseGracePeriod;
