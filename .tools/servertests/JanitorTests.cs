@@ -895,7 +895,7 @@ namespace ServerTests
             yield return g.Until(() => station != null && station.OwnInventory.AllItems.Count() == 5, 10, "a new station comes stocked with 5 items");
             Inventory inventory = station!.OwnInventory;
             string Slots() => string.Join(" | ", Enumerable.Range(0, inventory.Capacity).Select(i => string.Join("+", inventory.GetItemsAt(i).Select(it => it.Prefab.Identifier.Value))));
-            g.Check(Slots() == "sprayer | ethanol+ethanol | pesticidecan | pesticidecan |  | ", $"each in its slot: {Slots()}");
+            g.Check(Slots() == "sprayer | ethanol+ethanol | pesticidecan+pesticidecan |  |  | ", $"each in its slot: {Slots()}");
 
             string[] ids = { "sprayer", "ethanol", "pesticidecan", "weldingtool", "weldingfueltank", "steel" };
             var locker = station.GetComponent<ItemContainer>();
@@ -915,6 +915,103 @@ namespace ServerTests
             station.OnMapLoaded();
             g.Note($"loaded from the older save: {Slots()}");
             g.Check(saved.All(i => i.ParentInventory == inventory), "nothing fell out");
+        }
+
+        /// <summary>The only cans are a stack of 8 in the station's locker: the janitor takes one of them to clear a vent and kill a pest.</summary>
+        public static IEnumerable<Wait> TakesCanFromStack(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            Character c = Janitor(g);
+            foreach (Item item in Item.ItemList.Where(i => i.Prefab.Identifier == "pesticidecan" || i.HasTag("weldingequipment".ToIdentifier())).ToList()) { Entity.Spawner.AddEntityToRemoveQueue(item); }
+            yield return g.Pause(1);
+            Inventory locker = Station(g).OwnInventory;
+            for (int i = 0; i < 8; i++) { Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["pesticidecan"], locker); }
+            yield return g.Pause(1);
+            g.Check(locker.GetItemsAt(2).Count() == 8, $"a stack of 8 in the locker ({locker.GetItemsAt(2).Count()})");
+
+            var vent = Vents(g).First(v => WayPoint.WayPointList.Any(w => w.CurrentHull == v.Item.CurrentHull));
+            Set(vent, "IsInfested", true);
+            Set(vent, "InfestationProgress", 0.5f);
+            yield return g.Until(() => !IsInfested(vent), 200, "the vent is clear");
+            var carried = c.Inventory.AllItems.Where(i => i.Prefab.Identifier == "pesticidecan").Distinct().ToList();
+            int left = locker.AllItems.Count(i => i.Prefab.Identifier == "pesticidecan");
+            g.Check(carried.Count == 1 && carried[0].Condition < 100 && left == 7, $"took and used one: carries {string.Join("+", carried.Select(i => $"{i.Condition:0}"))}, {left} left in the locker");
+        }
+
+        /// <summary>
+        /// Fell down the shaft, through the docking port, into the docking extension: their map of the waypoints only had the one at its hatch,
+        /// so they stood there for the rest of the round (2026-12-24).
+        /// </summary>
+        public static IEnumerable<Wait> ReturnsFromDockingExtension(Game g) => ReturnsFrom(g, h => h.Submarine.Info.Name.Contains("DockingPort_extension") && h.WayPoints().Any());
+
+        /// <summary>The same, all the way down into the docked submarine.</summary>
+        public static IEnumerable<Wait> ReturnsFromDockedSub(Game g) => ReturnsFrom(g, h => h.Submarine == Submarine.MainSub && h.DisplayName.Value == "Airlock");
+
+        private static IEnumerable<WayPoint> WayPoints(this Hull hull) => WayPoint.WayPointList.Where(w => w.CurrentHull == hull && w.SpawnType == SpawnType.Path);
+
+        private static IEnumerable<Wait> ReturnsFrom(Game g, Func<Hull, bool> room)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            Character c = Janitor(g);
+            Hull hull = Hull.HullList.Where(h => h.Submarine != null && room(h)).OrderByDescending(h => h.WayPoints().Count()).First();
+            int station = (int)ModType("WorkstationHelper").GetMethod("GetWorkstationId", Any)!.Invoke(null, new object[] { Station(g) })!;
+            for (int i = 1; i <= 3; i++)
+            {
+                //the last time off duty, with only the station's order to get there
+                bool offDuty = i == 3;
+                if (offDuty) { Assign(c, 0); yield return g.Pause(1); }
+                c.SelectedSecondaryItem = null;
+                c.TeleportTo(hull.WorldPosition);
+                if (offDuty) { Assign(c, station); g.Check(Duties(c) == null, "off duty now"); }
+                yield return g.Until(() => c.Submarine != g.Outpost, 5, $"try {i}: in {hull.DisplayName} of {hull.Submarine.Info.Name}");
+                yield return g.Until(() => c.Submarine == g.Outpost && Vector2.Distance(c.WorldPosition, Station(g).WorldPosition) < 400, 90, $"try {i}: back at the station");
+                yield return g.Until(() => Duties(c) != null, 15, $"try {i}: on duty");
+                yield return g.Pause(3);
+                g.Check(Duties(c) != null && c.Submarine == g.Outpost, $"try {i}: still there and on duty");
+            }
+        }
+
+        /// <summary>Full cans stack to 8 in storage, crates and belts, one per slot on a character; used ones don't stack; stacks survive save and load.</summary>
+        public static IEnumerable<Wait> CansStack(Game g)
+        {
+            yield return g.Until(() => FindJanitor(g) != null, 30, "the round is on");
+            ItemPrefab prefab = ItemPrefab.Prefabs["pesticidecan"];
+            Vector2 floor = Floor(Rooms(g).First()) + new Vector2(0, 60);
+            Item? station = null, crate = null, belt = null;
+            var cans = new List<Item>();
+            Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["janitorstation"], floor, g.Outpost, onSpawned: i => station = i);
+            Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["metalcrate"], floor, g.Outpost, onSpawned: i => crate = i);
+            Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["toolbelt"], floor, g.Outpost, onSpawned: i => belt = i);
+            for (int i = 0; i < 12; i++) { Entity.Spawner.AddItemToSpawnQueue(prefab, floor, g.Outpost, onSpawned: cans.Add); }
+            yield return g.Until(() => station != null && crate != null && belt != null && cans.Count == 12 && station.OwnInventory.AllItems.Count() == 5, 10, "everything spawned");
+
+            foreach (Item item in station!.OwnInventory.AllItems.ToList()) { station.OwnInventory.RemoveItem(item); Entity.Spawner.AddEntityToRemoveQueue(item); }
+            int Fill(Inventory inventory, int slot, IEnumerable<Item> items) => items.Count(c => inventory.TryPutItem(c, slot, false, false, null));
+            foreach ((string name, Inventory inventory, int slot) in new[] { ("crate", crate!.OwnInventory, 0), ("tool belt", belt!.OwnInventory, 0), ("locker's can slot", station.OwnInventory, 2) })
+            {
+                int fit = Fill(inventory, slot, cans.Take(9));
+                g.Check(fit == 8 && inventory.GetItemsAt(slot).Count() == 8, $"{name}: 8 of 9 cans fit in one slot ({fit})");
+            }
+
+            Inventory locker = station.OwnInventory;
+            Item part = cans[9], empty1 = cans[10], empty2 = cans[11];
+            part.Condition = 50; empty1.Condition = 0; empty2.Condition = 0;
+            locker.RemoveItem(cans[0]);
+            g.Check(!locker.CanBePutInSlot(part, 2) && !locker.CanBePutInSlot(empty1, 2) && locker.CanBePutInSlot(cans[0], 2), "7 full cans take another full one, not a half-used or empty one");
+            g.Check(Fill(locker, 3, new[] { empty1, empty2 }) == 2, "two empties share a slot");
+            g.Check(Fill(locker, 2, new[] { cans[0] }) == 1 && Fill(locker, 4, new[] { part }) == 1, "8 full ones back, the half-used one in its own slot");
+
+            Inventory pockets = Janitor(g).Inventory;
+            g.Check(prefab.GetMaxStackSize(pockets) == 1, $"one per slot on a character ({prefab.GetMaxStackSize(pockets)})");
+
+            string Cans(Item s) => string.Join(" | ", Enumerable.Range(0, s.OwnInventory.Capacity).Select(i => string.Join("+", s.OwnInventory.GetItemsAt(i).Where(c => c.Prefab == prefab).Select(c => $"{c.Condition:0}"))));
+            string before = Cans(station);
+            Vector2 at = station.Position;
+            yield return g.NextRound(1);
+            Item? loaded = Item.ItemList.Where(i => i.Prefab.Identifier == "janitorstation" && i.Submarine == g.Outpost).OrderBy(i => Vector2.Distance(i.Position, at)).FirstOrDefault();
+            string after = loaded == null ? "station gone" : Cans(loaded);
+            g.Check(after == before, $"same after saving and loading: {before} -> {after}");
         }
 
         // ---------- helpers ----------

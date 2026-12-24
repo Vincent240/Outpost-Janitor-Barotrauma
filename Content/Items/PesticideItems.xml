@@ -6,10 +6,13 @@
     little psychosis while the mod setting for it is on (see PesticideMist below). It also burns scurrywag nests out of
     infested vents (and hurts ballast flora), like a welding tool does.
     A full can sprays for about 25 seconds; an empty can is refilled at a fabricator with chlorine.
+    Cans stack up to 8 in cabinets, crates and tool belts (the game only stacks full ones, or empty ones). In a character's own
+    slots it's one can each, like welding fuel: the top can of a stack in the hand would run out and block the full ones.
 
     The aliases turn the Pesticide Sprayer and Pesticide Canister from mod version 1.1 into cans when an old save is loaded.
   -->
   <Item identifier="pesticidecan" aliases="pesticidesprayer,pesticidecanister" category="Equipment" tags="smallitem,tool,pesticidecan"
+        maxstacksize="8" maxstacksizecharacterinventory="1" maxstacksizeholdableorwearableinventory="8"
         scale="0.5" impactsoundtag="impact_metal_light" isshootable="true" requireaimtouse="true">
     <InventoryIcon texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" origin="0.5,0.5" />
     <Sprite texture="%ModDir%/Content/Items/PesticideCan.png" sourcerect="0,0,64,128" depth="0.55" origin="0.5,0.5" />

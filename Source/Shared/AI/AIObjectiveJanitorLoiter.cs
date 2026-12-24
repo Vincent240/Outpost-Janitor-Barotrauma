@@ -17,6 +17,11 @@ namespace OutpostJanitor
     {
         public override Identifier Identifier { get; set; } = "janitor loiter".ToIdentifier();
         public override bool AllowAutomaticItemUnequipping => true;
+        /// <summary>
+        /// The game only lets dwellers work in the outpost, so a janitor who fell through the docking port into the crew's submarine had
+        /// nothing they were allowed to do and stood there. Walking back to the station is allowed anywhere; the duties still aren't.
+        /// </summary>
+        protected override bool AllowInAnySub => true;
 
         private const float CloseEnoughToStation = 150.0f;
 
@@ -63,7 +68,8 @@ namespace OutpostJanitor
                 return;
             }
 
-            if (TryDisposeEmpties(station, deltaTime)) { return; }
+            //not in the crew's submarine: just get back from there
+            if (character.Submarine == station.Submarine && TryDisposeEmpties(station, deltaTime)) { return; }
 
             //right next to the station counts as there, whatever room the game thinks the janitor is in: right after walking
             //through a door it can still have them in the room they came from, which used to send them back to the station

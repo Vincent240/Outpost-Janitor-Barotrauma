@@ -1,6 +1,8 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Barotrauma;
 using Barotrauma.Items.Components;
@@ -18,6 +20,9 @@ namespace OutpostJanitor
     /// either, so a janitor in there finds no way anywhere, and the station's order is dropped as impossible: the hatches are opened
     /// for them. And as the DLC doesn't give a dropped order again until the dweller is reassigned (or the next round), that's done too.
     ///
+    /// Janitors who fall through the docking port couldn't get back up either: their map of the waypoints is made before the docking
+    /// extension's own are linked to each other, so it only has the one at the hatch. It's completed when they end up in there.
+    ///
     /// Covers everyone assigned to a station, not just janitors on duty: it mostly happened on the way back to it.
     /// </summary>
     internal static class PathRescue
@@ -34,7 +39,7 @@ namespace OutpostJanitor
         /// <summary>The waypoint has to be right above (or below) them: otherwise they're held up by something else, a door, say.</summary>
         private const float MaxHorizontalDistance = 50.0f;
 
-        private sealed class Standstill { public Vector2 Position; public double Since; public double HadOrder; }
+        private sealed class Standstill { public Vector2 Position; public double Since; public double HadOrder; public Submarine? MapCheckedIn; }
         private static readonly ConditionalWeakTable<Character, Standstill> standstills = new ConditionalWeakTable<Character, Standstill>();
         private static float timer;
 
@@ -52,10 +57,41 @@ namespace OutpostJanitor
                     if (character is not { Removed: false, IsDead: false } || character.AIController is not HumanAIController) { continue; }
                     Standstill standstill = standstills.GetValue(character, c =>
                         new Standstill { Position = c.WorldPosition, Since = Timing.TotalTime, HadOrder = Timing.TotalTime });
+                    CheckPathMap(character, station.Item, standstill);
                     CheckOrder(character, station.Item, standstill);
                     CheckStandstill(character, standstill);
                 }
             }
+        }
+
+        private static readonly FieldInfo? pathFinderField = typeof(IndoorsSteeringManager).GetField("pathFinder", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly MethodInfo? linksChangedMethod = typeof(PathFinder).GetMethod("WaypointLinksChanged", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(WayPoint) });
+
+        /// <summary>Not in the station's outpost (fell through the docking port): once per visit, make sure their map has the waypoints there.</summary>
+        private static void CheckPathMap(Character character, Item station, Standstill state)
+        {
+            if (character.Submarine == state.MapCheckedIn) { return; }
+            state.MapCheckedIn = character.Submarine;
+            if (character.Submarine == null || station.Submarine == null || character.Submarine == station.Submarine) { return; }
+            if (((HumanAIController)character.AIController).SteeringManager is not IndoorsSteeringManager steering) { return; }
+            if (linksChangedMethod == null || pathFinderField?.GetValue(steering) is not PathFinder pathFinder) { return; }
+
+            //the game's own update for a waypoint whose links changed: adds what's missing for a waypoint the map already has. So start
+            //from the outpost's waypoints that lead out of it, and go on from there
+            var queue = new Queue<WayPoint>(WayPoint.WayPointList.Where(w => w.Submarine == station.Submarine && w.linkedTo.Any(IsOutside)));
+            var visited = new HashSet<WayPoint>(queue);
+            var args = new object[1];
+            while (queue.TryDequeue(out WayPoint? waypoint))
+            {
+                args[0] = waypoint;
+                linksChangedMethod.Invoke(pathFinder, args);
+                foreach (WayPoint linked in waypoint.linkedTo.Where(IsOutside).Cast<WayPoint>())
+                {
+                    if (visited.Add(linked)) { queue.Enqueue(linked); }
+                }
+            }
+
+            bool IsOutside(MapEntity e) => e is WayPoint { Removed: false, SpawnType: SpawnType.Path, Submarine: Submarine sub } && sub != station.Submarine;
         }
 
         private static void CheckOrder(Character character, Item station, Standstill state)

@@ -79,7 +79,8 @@ dot-folders included), so keep them small.
 - `DeviceCatalog.cs`: read-only check/report of the station's device catalog entry (the DLC adds it from the item's `CatalogItem`).
 - `CleanlinessReport.cs`: `janitorcleanliness`, a read-only copy of the DLC's infestation check (summary of outpost and
   submarine; `outpost`/`submarine` lists dirty rooms).
-- `PathRescue.cs`: gets assigned janitors who are stuck on a ladder hatch going again, and gives a dropped station order again.
+- `PathRescue.cs`: gets assigned janitors who are stuck on a ladder hatch going again, gives a dropped station order again, and completes the
+  path map of those who fell through the docking port.
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
 - `RoomExits.cs`: `IsTrap(room, character)`: could the janitor get from that room back to the one they're in, using only door
@@ -141,10 +142,23 @@ game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (new
 
 `.tools/servertests/run.sh [--only Name] [--repeat 4]` runs `JanitorTests.cs` on real, isolated dedicated servers (tool:
 `ClaudeMonitor/.tools/testserver`, a sibling mod folder). It uses a copy of the user's save "TEST HARBOUR - Janitor"
-(`JANITOR_TEST_SAVE` for another one). Build first. The whole suite takes about 2 minutes with `--jobs 6`.
+(`JANITOR_TEST_SAVE` for another one). Build first. All 35 tests pass on 1.7.4 (2026-12-24); the whole suite takes about 8 minutes with `--jobs 6 --timeout 420`.
 
 Added in 1.7.2: `LockerSlots`, `FindsScrap`, `FirstProductionKeepsCans` (`TripAway` calls the DLC's own leave/tick/arrive steps on the loaded
 outpost; it doesn't unload it or go through a save). All 14 tests pass on 1.7.2 (2026-12-22).
+
+Falling through the docking port (1.7.4, 2026-12-24; found by `ThreeJanitorsTwoShifts`, also in 1.7.3): a janitor climbing down the central shaft can
+drop into `DockingPort_extension` (a submarine of its own, type OutpostModule) or on into the docked sub, and stood there for the rest of the round.
+Two causes: (1) dwellers' `PathFinder`s are made before the extension's waypoints are linked to each other, so their map only had the hatch
+waypoints added on docking; `PathRescue.CheckPathMap` completes it (the game's private `WaypointLinksChanged`, waypoint by waypoint from the
+outpost's edge) once they're outside the station's sub. (2) `AIObjective.IsAllowed` is false for dwellers in a player sub, so every duty
+and the loiter had priority 0; the loiter (the walk back to the station) now has `AllowInAnySub`, the duties don't. Tests:
+`ReturnsFromDockingExtension`, `ReturnsFromDockedSub`. `RoomExits.IsTrap` still calls every outpost room a trap from in there
+(harmless: they walk back first). Bodies that fall in there stay (see below).
+
+Stacking cans (1.7.4, 2026-12-24): 8 per slot in storage, crates and belts, but 1 in a character's own slots, like welding fuel. A held
+item is the first (emptiest) of its slot, so with a stack in the hand an empty can would block the full ones. The game only stacks
+full with full and empty with empty. Tests: `CansStack` (with a real save and load), `TakesCanFromStack`.
 
 Scrap over real rounds (`g.NextRound(shifts)`: end round, shifts pass, save, load that save; 2026-12-23, 1.7.2). Passing:
 `ScrapOverRealRounds`, `NoScrapWhenOff`, `NoScrapWithoutJanitor`, `ScrapStopsAtTwoStacks`. Known and

@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v8.0": {
-      "OutpostJanitorServer/1.7.3": {
+      "OutpostJanitorServer/1.7.4": {
         "runtime": {
           "OutpostJanitorServer.dll": {}
         }
@@ -14,7 +14,7 @@
     }
   },
   "libraries": {
-    "OutpostJanitorServer/1.7.3": {
+    "OutpostJanitorServer/1.7.4": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
