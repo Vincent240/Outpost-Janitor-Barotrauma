@@ -50,13 +50,6 @@ namespace OutpostJanitor
         protected override IEnumerable<Item> GetList()
             => character.Submarine is Submarine sub ? VentHelper.GetVentItems(sub) : Enumerable.Empty<Item>();
 
-        /// <summary>The game's target search, timed for janitorperf.</summary>
-        protected override void FindTargets()
-        {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.TargetSearch);
-            base.FindTargets();
-        }
-
         protected override bool IsValidTarget(Item item)
         {
             if (item.Removed || item.CurrentHull == null) { return false; }
@@ -144,11 +137,7 @@ namespace OutpostJanitor
         protected override bool CheckObjectiveState()
             => ventItem.Removed || vent == null || !VentHelper.IsInfested(vent);
 
-        protected override void Act(float deltaTime)
-        {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Actions);
-            JanitorSafety.Run(this, () => DoAct(deltaTime));
-        }
+        protected override void Act(float deltaTime) => JanitorSafety.Run(this, () => DoAct(deltaTime));
 
         private void DoAct(float deltaTime)
         {

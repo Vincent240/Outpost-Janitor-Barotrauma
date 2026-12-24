@@ -45,7 +45,7 @@ dot-folders included), so keep them small.
 ### Source/Shared
 
 - `JanitorPlugin.cs`: entry point. Settings (`ISettingsService` BooleanSettings, server-authoritative), hooks
-  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate, OnPostUpdate), console commands (`RegisterCommands`, all registered
+  (RoundStarted, RoundEnded, CampaignOnEnterOutpost, OnPreUpdate), console commands (`RegisterCommands`, all registered
   on both sides): `janitortest` (`JanitorTest.cs`; runs locally and, as an MP client, also `SendConsoleCommand`s it to the
   server, which answers in chat), `janitorstatus` (`JanitorStatus.cs`: per `JanitorStation.Instances` station, the DLC's live assignees via `WorkstationHelper.GetAssignedCharacters`
   (reflection on the DLC property of that name), else dwellers on record by workstation id; off-duty reason = no station order
@@ -54,12 +54,9 @@ dot-folders included), so keep them small.
   [outpost|submarine]` (local), `janitorsqueakyclean [shifts]` (cheat; server sets the counter via the DLC's
   `ResourceManager.SetResource(id, amount, createNetworkEvent: true, ...)`, which syncs resources to clients),
   `janitoruninstall [confirm]` (`JanitorUninstall.cs`; server-authoritative, relayed, answers in chat).
-- `JanitorPerf.cs`: `janitorperf [seconds|stop|rooms]` (relayed to the server, which replies into the client's console with
-  `GameServer.SendConsoleMessage`, plus one chat line when done). A timed window framed by the pre/post-update hooks (one fixed
-  60 Hz update each); `using var timing = JanitorPerf.Measure(Part)` scopes (free while inactive) in the hook, the janitor
-  objective's Update, the jobs' Acts, the duties' `FindTargets` overrides and `CleanAround`; duty time sampled per update.
-  `rooms` times `IncreaseSectionColorOrStrength(.., 0, requiresUpdate: false)` (the old way; changes nothing, sends nothing) against
-  `SetSectionColorOrStrength(.., 0)` + one recount. The game's own work for the janitor (GoTo, path finding, vanilla Acts) isn't timed.
+- `janitorperf` (a command timing the janitors' code between the pre/post-update hooks, plus `janitorperf rooms`) was
+  removed before 1.6.5 shipped, as regular players don't need it. It is kept on the `performance` branch (commit 2ab1533)
+  if performance needs measuring again.
 - `JanitorUninstall.cs`: `janitoruninstall [confirm]` gets a campaign ready for removing the mod (preview without
   "confirm"): unassigns dwellers from Janitor's Stations at every outpost (live stations by `WorkstationHelper.GetWorkstationId`,
   unloaded outposts by `GeneratorId` in their saved entity XML), drops non-mod contents of the mod's items and removes the items
@@ -329,9 +326,12 @@ Home & Harbor (DLC source: `DLC/Home & Harbor/SharedSource` in the game repo)
   saw "no janitors on duty" with a janitor assigned (2026-12-17), cause not pinned down (likely not at the station yet).
 - `janitoruninstall` (1.7.0) is untested in game: the preview, unassigning live and unloaded dwellers, contents dropping
   next to the station, removals syncing in MP, and that the save then loads without the mod with no errors.
-- 1.6.6 is untested in game: `janitorperf` (the report reaching a client's console, the numbers themselves, `rooms`).
-- 1.6.5 is untested in game: the performance changes (scrubbing in 0.1 s steps, one room recount per step: check that cleaned
-  walls show up for other players in MP, vent list cache, slower item scan) and the diving suit fix.
+- 1.6.5 was tested in game on 2026-12-14 with `janitorperf` (since removed; see above), hosted MP, 1 janitor scrubbing
+  walls at New Skegness. Janitor code 0.058 ms per update on average (2% of the update time), wall steps
+  0.167 ms for ~116 sections (worst 1.15 ms); `janitorperf rooms`: the old way took 6.6-7.9 ms per step for ~1,100
+  sections. Still open: one 4.1 ms spike in the job's Act outside wall cleaning (a first-call cost?); the `rooms` "now"
+  figure (~0.02 ms) is likely too low, since a zero change may let the game skip work; cleaned walls showing up for
+  other players in MP; the diving suit fix.
 - 1.6.2/1.6.3 are untested in game: the visible Janitor on duty icon and colour, the 1.2 speed multiplier, the 120 s linger.
 - 1.7.0 is untested in game: the link-tool-style label maker (outline, hover pulse, aim+click opening the list, cursor
   hint, the list's position and closing), the client->server component event and

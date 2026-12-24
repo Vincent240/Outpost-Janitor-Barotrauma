@@ -29,13 +29,6 @@ namespace OutpostJanitor
         /// </summary>
         protected override float TargetUpdateTimeMultiplier => 3.0f;
 
-        /// <summary>The game's target search, timed for janitorperf.</summary>
-        protected override void FindTargets()
-        {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.TargetSearch);
-            base.FindTargets();
-        }
-
         protected override bool IsValidTarget(Item target)
             => !JanitorClaims.IsClaimedByOther(target, character) && base.IsValidTarget(target) && !RoomExits.IsTrap(target.CurrentHull, character);
 

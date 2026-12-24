@@ -58,7 +58,6 @@ namespace OutpostJanitor
             JanitorServices.Hooks.RegisterHook<PluginCampaignOnEnterOutpostDelegate>(OnEnterOutpost);
             JanitorServices.Hooks.RegisterHook<PluginRoundStartedDelegate>(OnRoundStarted);
             JanitorServices.Hooks.RegisterHook<PluginOnPreUpdateDelegate>(OnPreUpdate);
-            JanitorServices.Hooks.RegisterHook<PluginOnPostUpdateDelegate>(OnPostUpdate);
             RegisterSettings();
             RegisterCommands();
         }
@@ -75,12 +74,6 @@ namespace OutpostJanitor
         private const string CleanlinessHelp =
             "janitorcleanliness [outpost|submarine]: Shows whether the outpost and your submarine are dirty enough for Home & Harbor " +
             "to infest their vents with scurrywags. Add \"outpost\" or \"submarine\" to list the dirty rooms of that one.";
-        private const string PerfCommand = "janitorperf";
-        private const string PerfHelp =
-            "janitorperf [seconds|stop|rooms]: Measures how much time the janitors' code takes, for 60 seconds (or the given number, " +
-            "up to 600), then shows the results; \"stop\" ends it early. \"rooms\" times one wall cleaning step in each of the outpost's " +
-            "rooms, the old way and the current one, without changing anything. In multiplayer the server measures (the janitors' AI " +
-            "runs there) and answers in your console.";
 
         /// <summary>
         /// The mod's console commands. In multiplayer a client refuses any command it knows unless the server has granted it,
@@ -102,9 +95,6 @@ namespace OutpostJanitor
                 onCommandExecuted: args => SetSqueakyClean(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)),
                 onCommandExecutedByClient: (client, cursorPos, args) =>
                     SetSqueakyClean(args).ForEach(line => GameMain.Server?.SendDirectChatMessage(line, client)));
-            Console.RegisterCommand(PerfCommand, PerfHelp, CommandFlags.None,
-                onCommandExecuted: args => JanitorPerf.RunCommand(args, requester: null),
-                onCommandExecutedByClient: (client, cursorPos, args) => JanitorPerf.RunCommand(args, client));
             //server-authoritative: it removes items and changes the campaign, and the server's save is the one that counts
             Console.RegisterCommand(JanitorUninstall.Command, JanitorUninstall.Help, CommandFlags.None,
                 onCommandExecuted: args => JanitorUninstall.Run(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)),
@@ -128,8 +118,6 @@ namespace OutpostJanitor
                 args => GetStatusLines().ForEach(line => Console.NewMessage(line, Color.LightGreen)));
             Console.RegisterCommand(SqueakyCleanCommand, SqueakyCleanHelp, CommandFlags.IsCheat,
                 args => SetSqueakyClean(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)));
-            //sent to the server in multiplayer (the janitors' AI runs there), run here in single player
-            Console.RegisterCommand(PerfCommand, PerfHelp, CommandFlags.None, args => JanitorPerf.RunCommand(args, requester: null));
             //sent to the server in multiplayer (it answers in the chat), run here in single player
             Console.RegisterCommand(JanitorUninstall.Command, JanitorUninstall.Help, CommandFlags.None,
                 args => JanitorUninstall.Run(args).ForEach(line => Console.NewMessage(line, Color.LightGreen)));
@@ -321,7 +309,6 @@ namespace OutpostJanitor
 
         private static void OnRoundEnded(GameSession gameSession)
         {
-            JanitorPerf.OnRoundEnded();
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
             VentHelper.ClearCache();
@@ -334,7 +321,6 @@ namespace OutpostJanitor
         /// </summary>
         private static void OnPreUpdate(float deltaTime)
         {
-            JanitorPerf.BeginStep();
             stationTimer -= deltaTime;
             if (stationTimer <= 0.0f)
             {
@@ -342,7 +328,6 @@ namespace OutpostJanitor
                 StationProduction.Update();
             }
             if (!JanitorUtils.HasAuthority || GameMain.GameSession is not { IsRunning: true }) { return; }
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Hook);
             try
             {
                 productionTimer -= deltaTime;
@@ -352,17 +337,13 @@ namespace OutpostJanitor
                     JanitorStation.UpdateAllProduction();
                 }
                 PathRescue.Update(deltaTime);
-                int janitorCount = 0;
                 foreach (Character character in Character.CharacterList)
                 {
                     if (character.IsDead || character.Removed || character.AIController is not HumanAIController) { continue; }
                     if (JanitorObjectiveFactory.TryGetActiveJanitorObjective(character) is not AIObjectiveJanitor janitor) { continue; }
                     janitor.HandlePestsInsteadOfFighting();
                     janitor.MaintainOnDutyBuff();
-                    janitorCount++;
-                    if (JanitorPerf.Active) { JanitorPerf.SampleDuty(janitor.CurrentDutyName, deltaTime); }
                 }
-                if (JanitorPerf.Active) { JanitorPerf.CountJanitors(janitorCount); }
             }
             catch (System.Exception e)
             {
@@ -380,27 +361,12 @@ namespace OutpostJanitor
         /// <summary>How often the stations' shift production is checked (cheap; work shifts only pass between rounds anyway).</summary>
         private const float ProductionCheckInterval = 2.0f;
 
-        /// <summary>Runs after every game update: closes the update's janitorperf measurement (see <see cref="JanitorPerf"/>).</summary>
-        private static void OnPostUpdate(float deltaTime)
-        {
-            try
-            {
-                JanitorPerf.EndStep();
-            }
-            catch (Exception e)
-            {
-                JanitorPerf.Reset();
-                JanitorSafety.LogOnce("[Outpost Janitor] janitorperf failed and stopped.", e);
-            }
-        }
-
         public void Dispose()
         {
             JanitorServices.Hooks.DeregisterHook<PluginRoundEndedDelegate>(OnRoundEnded);
             JanitorServices.Hooks.DeregisterHook<PluginCampaignOnEnterOutpostDelegate>(OnEnterOutpost);
             JanitorServices.Hooks.DeregisterHook<PluginRoundStartedDelegate>(OnRoundStarted);
             JanitorServices.Hooks.DeregisterHook<PluginOnPreUpdateDelegate>(OnPreUpdate);
-            JanitorServices.Hooks.DeregisterHook<PluginOnPostUpdateDelegate>(OnPostUpdate);
             foreach (XElement setter in injectedHappinessSetters)
             {
                 setter.Remove();
@@ -410,9 +376,7 @@ namespace OutpostJanitor
             Console.DeregisterCommand(StatusCommand);
             Console.DeregisterCommand(CleanlinessCommand);
             Console.DeregisterCommand(SqueakyCleanCommand);
-            Console.DeregisterCommand(PerfCommand);
             Console.DeregisterCommand(JanitorUninstall.Command);
-            JanitorPerf.Reset();
             JanitorClaims.Clear();
             OutpostUpkeep.Reset();
             VentHelper.ClearCache();

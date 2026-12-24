@@ -190,7 +190,6 @@ namespace OutpostJanitor
 
         protected override void Act(float deltaTime)
         {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.Actions);
             JanitorSafety.Run(this, () => Guarded(() => DoAct(deltaTime)));
         }
 
@@ -510,7 +509,6 @@ namespace OutpostJanitor
         /// </summary>
         private (Item Source, SourceKind Kind)? FindJob()
         {
-            using var timing = JanitorPerf.Measure(JanitorPerf.Part.TargetSearch);
             if (character.Submarine is not Submarine sub)
             {
                 lastCheck = "last check: the janitor wasn't in the outpost";
