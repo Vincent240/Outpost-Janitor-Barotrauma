@@ -32,7 +32,17 @@ namespace OutpostJanitor
             return true;
         }
 
-        public static void Claim(object target, Character character) => claims[target] = (character, Timing.TotalTime);
+        /// <summary>
+        /// Claims the target or keeps the claim going; false (and nothing changes) if another janitor has it. Jobs call this while
+        /// they're being done, walking included: a claim left alone runs out, and on a long walk another janitor used to take the
+        /// job, turning the first one back, over and over.
+        /// </summary>
+        public static bool Claim(object target, Character character)
+        {
+            if (IsClaimedByOther(target, character)) { return false; }
+            claims[target] = (character, Timing.TotalTime);
+            return true;
+        }
 
         public static void Release(object target, Character character)
         {

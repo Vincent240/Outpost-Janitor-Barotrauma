@@ -351,6 +351,7 @@ namespace OutpostJanitor
                     productionTimer = ProductionCheckInterval;
                     JanitorStation.UpdateAllProduction();
                 }
+                PathRescue.Update(deltaTime);
                 int janitorCount = 0;
                 foreach (Character character in Character.CharacterList)
                 {
@@ -369,7 +370,7 @@ namespace OutpostJanitor
                 if (Timing.TotalTime > nextPreUpdateErrorTime)
                 {
                     nextPreUpdateErrorTime = Timing.TotalTime + 10.0;
-                    JanitorServices.Console.ThrowError("[Outpost Janitor] Error while handling janitors' reactions to pests.", e);
+                    JanitorServices.Console.ThrowError("[Outpost Janitor] Error while looking after the janitors.", e);
                 }
             }
         }

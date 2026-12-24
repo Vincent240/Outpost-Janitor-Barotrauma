@@ -242,6 +242,649 @@ namespace ServerTests
             g.Check(Produces().Contains("pesticidecan"), $"the cans are still made ({Produces()})");
         }
 
+        /// <summary>Scrap over real rounds: the outpost is unloaded, saved and loaded again between them (unlike FindsScrap).</summary>
+        public static IEnumerable<Wait> ScrapOverRealRounds(Game g)
+        {
+            foreach (Wait w in ReadyForScrap(g, on: true)) { yield return w; }
+            double expected = CountInOutpost(g, "scrap");
+            foreach (int shifts in new[] { 1, 1, 5 })
+            {
+                yield return g.NextRound(shifts);
+                yield return g.Pause(3);
+                expected += shifts * 0.5;
+                NoteScrap(g, $"after a round of {shifts} shift(s)");
+                g.Check(CountInOutpost(g, "scrap") == (int)expected, $"{expected} expected: {CountInOutpost(g, "scrap")} whole scrap in the outpost");
+            }
+
+            //the crew uses some
+            foreach (Item item in ScrapIn(g).Take(3)) { Entity.Spawner.AddEntityToRemoveQueue(item); }
+            yield return g.Pause(1);
+            expected -= 3;
+            yield return g.NextRound(2);
+            yield return g.Pause(3);
+            expected += 1;
+            NoteScrap(g, "after the crew took 3 and 2 more shifts");
+            g.Check(CountInOutpost(g, "scrap") == (int)expected, $"used scrap stays used: {expected} expected, {CountInOutpost(g, "scrap")} found");
+        }
+
+        /// <summary>The control: with the setting off, the same rounds leave the outpost's scrap alone.</summary>
+        public static IEnumerable<Wait> NoScrapWhenOff(Game g)
+        {
+            foreach (Wait w in ReadyForScrap(g, on: false)) { yield return w; }
+            int before = CountInOutpost(g, "scrap");
+            foreach (int shifts in new[] { 1, 5 })
+            {
+                yield return g.NextRound(shifts);
+                yield return g.Pause(3);
+                NoteScrap(g, $"after a round of {shifts} shift(s)");
+                g.Check(CountInOutpost(g, "scrap") == before, $"still {before} ({CountInOutpost(g, "scrap")})");
+            }
+        }
+
+        /// <summary>Nobody assigned to the station: no scrap, even with the setting on.</summary>
+        public static IEnumerable<Wait> NoScrapWithoutJanitor(Game g)
+        {
+            foreach (Wait w in ReadyForScrap(g, on: true)) { yield return w; }
+            int before = CountInOutpost(g, "scrap");
+            object manager = OutpostData().GetType().GetField("DwellerManager", Any)!.GetValue(OutpostData())!;
+            manager.GetType().GetMethod("AssignCharacterToWorkstation", Any)!.Invoke(manager, new object?[] { Janitor(g), 0, true, null });
+            yield return g.Pause(3);
+            g.Note($"generator active: {Generator(Station(g)).GetType().GetProperty("IsActive", Any)!.GetValue(Generator(Station(g)))}");
+            yield return g.NextRound(5);
+            yield return g.Pause(3);
+            NoteScrap(g, "after 5 shifts with nobody assigned");
+            g.Check(CountInOutpost(g, "scrap") == before, $"still {before} ({CountInOutpost(g, "scrap")})");
+        }
+
+        /// <summary>Stops at 2 full stacks, and leaves alone what's above that.</summary>
+        public static IEnumerable<Wait> ScrapStopsAtTwoStacks(Game g)
+        {
+            foreach (Wait w in ReadyForScrap(g, on: true)) { yield return w; }
+            int max = 2 * ItemPrefab.Prefabs["scrap"].MaxStackSize;
+            foreach (Wait w in AddScrap(g, max - 1 - CountInOutpost(g, "scrap"))) { yield return w; }
+            yield return g.NextRound(5);
+            yield return g.Pause(3);
+            NoteScrap(g, "after 5 shifts from one below the limit");
+            g.Check(CountInOutpost(g, "scrap") == max, $"stops at {max} ({CountInOutpost(g, "scrap")})");
+            foreach (Wait w in AddScrap(g, 20)) { yield return w; }
+            yield return g.NextRound(5);
+            yield return g.Pause(3);
+            NoteScrap(g, "after 5 shifts from 20 above it");
+            g.Check(CountInOutpost(g, "scrap") == max + 20, $"the crew's own scrap above the limit stays: {max + 20} ({CountInOutpost(g, "scrap")})");
+        }
+
+        private static IEnumerable<Wait> ReadyForScrap(Game g, bool on)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            g.Note($"scrap in the save: {CountInOutpost(g, "scrap")}");
+            foreach (Wait w in AddScrap(g, 5)) { yield return w; }
+            SetFindScrap(on);
+            yield return g.Pause(3);
+            NoteScrap(g, $"the setting is {(on ? "on" : "off")}");
+        }
+
+        private static IEnumerable<Wait> AddScrap(Game g, int count)
+        {
+            var added = new List<Item>();
+            Item cabinet = Cabinets(g).OrderByDescending(c => c.OwnInventory.HowManyCanBePut(ItemPrefab.Prefabs["scrap"], null)).First();
+            for (int i = 0; i < count; i++) { Spawn("scrap", cabinet, added); }
+            yield return g.Until(() => added.Count == count, 5, $"added {count} scrap to {cabinet.Name} {cabinet.ID}");
+        }
+
+        private static List<Item> ScrapIn(Game g) => Item.ItemList.Where(i => i.Prefab.Identifier == "scrap" && i.Submarine == g.Outpost && !i.Removed && i.GetRootInventoryOwner() is not Character).ToList();
+
+        private static void NoteScrap(Game g, string when)
+        {
+            string places = string.Join(", ", ScrapIn(g).GroupBy(i => i.ParentInventory == null ? $"the floor of {i.CurrentHull?.DisplayName}" : $"{i.RootContainer?.Name} {i.RootContainer?.ID}").Select(p => $"{p.Count()} in {p.Key}"));
+            string counted = string.Join(", ", ItemAmounts(OutpostData()).Where(r => r.Amounts.ContainsKey("scrap".ToIdentifier())).Select(r => $"{r.Resource} {r.Amounts["scrap".ToIdentifier()]:0.00}"));
+            g.Note($"{when}: {CountInOutpost(g, "scrap")} scrap ({places}); DLC counts: {counted}; station makes: {string.Join(", ", Produced(Station(g)))}");
+        }
+
+        // ---------- several janitors (3 stations: the most the device catalog allows in one outpost) ----------
+
+        /// <summary>Two whole work shifts (20 minutes) with new work every minute, then a real round end: everyone keeps working, nobody doubles up.</summary>
+        public static IEnumerable<Wait> ThreeJanitorsTwoShifts(Game g)
+        {
+            foreach (Wait w in StartTeam(g)) { yield return w; }
+            SetFindScrap(true);
+            var log = new TeamLog(g, team);
+            var problems = new List<string>();
+            void Expect(bool ok, string what) { g.Note((ok ? "GOOD " : "PROBLEM ") + what); if (!ok) { problems.Add(what); } }
+            var jobs = new List<Job>();
+            double start = g.Time, nextJob = start + 5, nextNote = start + 120;
+            var bodies = new Dictionary<Character, BodyWatch>();
+            yield return g.UpTo(1205, () =>
+            {
+                log.Sample();
+                foreach (Character body in Character.CharacterList.Where(b => b.IsDead && b.SpeciesName == "crawler"))
+                {
+                    if (!bodies.TryGetValue(body, out BodyWatch? bodyWatch)) { bodies[body] = bodyWatch = new BodyWatch(g, body, $"body {bodies.Count + 1}"); }
+                    bodyWatch.Sample();
+                }
+                foreach (Job job in jobs.Where(j => j.DoneAt < 0 && j.IsDone())) { job.DoneAt = g.Time; }
+                if (g.Time >= nextJob && g.Time - start < 900) { nextJob += 60; jobs.Add(AddJob(g, jobs.Count)); }
+                if (g.Time >= nextNote) { nextNote += 120; g.Note($"{(g.Time - start) / 60:0} min: {string.Join(" | ", team.Select(c => $"{c.Name}: {State(c)}"))}"); }
+                return false;
+            });
+            foreach (Character body in Character.CharacterList.Where(b => b.IsDead && !b.Removed && b.SpeciesName == "crawler").ToList())
+            {
+                foreach (Character c in team) { g.Note("left: " + WhyNot(c, body)); }
+            }
+            log.Report();
+            foreach (Job job in jobs) { g.Note($"{job.What}: {(job.DoneAt < 0 ? $"NOT DONE ({job.State()})" : $"done after {job.DoneAt - job.AddedAt:0} s")}"); }
+            Expect(jobs.All(j => j.DoneAt >= 0), $"all {jobs.Count} jobs got done ({jobs.Count(j => j.DoneAt < 0)} left)");
+            foreach (Character c in team) { Expect(!c.IsDead && log.Share(c) > 0.8, $"{c.Name} worked {log.Share(c):P0} of the time (health {c.HealthPercentage:0}%)"); }
+            Expect(log.LongestTogether < 5, $"no two janitors on the same target for 5 s or more (longest {log.LongestTogether:0.0} s: {log.TogetherOn})");
+            int shifts = CampaignMode.GetElapsedWholeWorldStepsInCurrentRound();
+            Expect(shifts == 2, $"the game counts {shifts} work shifts for this round");
+
+            int scrap = CountInOutpost(g, "scrap");
+            string[] names = team.Select(c => c.Name).OrderBy(n => n).ToArray();
+            yield return g.NextRound(shifts);
+            janitor = null;
+            g.TraceCommand = null;
+            yield return g.UpTo(OnDutyTime, () => FindTeam(g).Count == 3 && FindTeam(g).All(c => Duties(c) != null));
+            Expect(FindTeam(g).Count == 3 && FindTeam(g).All(c => Duties(c) != null), "all 3 are back on duty in the next round");
+            Expect(FindTeam(g).Select(c => c.Name).OrderBy(n => n).SequenceEqual(names), $"the same dwellers: {string.Join(", ", names)}");
+            Expect(CountInOutpost(g, "scrap") == scrap + 3, $"3 stations x 2 shifts x 0.5 = 3 more scrap ({scrap} -> {CountInOutpost(g, "scrap")})");
+            g.Check(problems.Count == 0, $"no problems ({string.Join("; ", problems)})");
+        }
+
+        /// <summary>Lots of work at once, of every kind: it's shared out.</summary>
+        public static IEnumerable<Wait> ThreeJanitorsShareWork(Game g)
+        {
+            foreach (Wait w in StartTeam(g)) { yield return w; }
+            var log = new TeamLog(g, team);
+            var jobs = Enumerable.Range(0, 15).Select(i => AddJob(g, i)).ToList();
+            yield return g.UpTo(600, () =>
+            {
+                log.Sample();
+                foreach (Job job in jobs.Where(j => j.DoneAt < 0 && j.IsDone())) { job.DoneAt = g.Time; }
+                return jobs.All(j => j.DoneAt >= 0);
+            });
+            log.Report();
+            foreach (Job job in jobs) { g.Note($"{job.What}: {(job.DoneAt < 0 ? $"NOT DONE ({job.State()})" : $"done after {job.DoneAt - job.AddedAt:0} s")}"); }
+            g.Check(jobs.All(j => j.DoneAt >= 0), $"all {jobs.Count} jobs got done ({jobs.Count(j => j.DoneAt < 0)} left)");
+            foreach (Character c in team) { g.Check(log.Targets(c) >= 2, $"{c.Name} took on {log.Targets(c)} jobs"); }
+            g.Check(log.LongestTogether < 5, $"no two janitors on the same target for 5 s or more (longest {log.LongestTogether:0.0} s: {log.TogetherOn})");
+        }
+
+        /// <summary>The control for ThreeJanitorsShareWork: the same jobs for one janitor.</summary>
+        public static IEnumerable<Wait> OneJanitorSameWork(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            RemoveLooseItems(g);
+            var log = new TeamLog(g, new List<Character> { Janitor(g) });
+            var jobs = Enumerable.Range(0, 15).Select(i => AddJob(g, i)).ToList();
+            yield return g.UpTo(1200, () =>
+            {
+                log.Sample();
+                foreach (Job job in jobs.Where(j => j.DoneAt < 0 && j.IsDone())) { job.DoneAt = g.Time; }
+                return jobs.All(j => j.DoneAt >= 0);
+            });
+            log.Report();
+            foreach (Job job in jobs) { g.Note($"{job.What}: {(job.DoneAt < 0 ? $"NOT DONE ({job.State()})" : $"done after {job.DoneAt - job.AddedAt:0} s")}"); }
+            g.Check(jobs.All(j => j.DoneAt >= 0), $"all {jobs.Count} jobs got done ({jobs.Count(j => j.DoneAt < 0)} left)");
+        }
+
+        /// <summary>One janitor, every vent of the outpost in turn (a third per test): can each be cleared?</summary>
+        public static IEnumerable<Wait> ClearsEveryVent1(Game g) => ClearVents(g, 0);
+        public static IEnumerable<Wait> ClearsEveryVent2(Game g) => ClearVents(g, 1);
+        public static IEnumerable<Wait> ClearsEveryVent3(Game g) => ClearVents(g, 2);
+        private static IEnumerable<Wait> ClearVents(Game g, int part)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            var stuck = new List<string>();
+            var watch = new StuckWatch(g, Janitor(g));
+            foreach (var vent in Vents(g).OrderBy(v => v.Item.ID).Where((v, i) => i % 3 == part))
+            {
+                Set(vent, "IsInfested", true);
+                Set(vent, "InfestationProgress", 0.5f);
+                double from = g.Time, next = g.Time + 25;
+                yield return g.UpTo(130, () =>
+                {
+                    watch.Sample();
+                    if (g.Time >= next) { next += 25; g.Note($"vent {vent.Item.ID}: {DescribeVent(vent)}; {State(Janitor(g))}"); }
+                    return !IsInfested(vent);
+                });
+                bool cleared = !IsInfested(vent);
+                g.Note($"vent {vent.Item.ID} in {vent.Item.CurrentHull?.DisplayName}: {(cleared ? $"cleared after {g.Time - from:0} s" : "NOT CLEARED")}");
+                if (!cleared) { stuck.Add($"{vent.Item.ID} in {vent.Item.CurrentHull?.DisplayName}"); vent.GetType().GetMethod("RemoveInfestation")!.Invoke(vent, null); }
+            }
+            g.Check(stuck.Count == 0, $"every vent can be cleared (not: {string.Join(", ", stuck)})");
+        }
+
+        /// <summary>
+        /// Janitors sometimes froze on an open hatch in the central shaft (2026-12-23), "heading to the station" for the rest of the round.
+        /// Puts one on that spot (measured in this save's outpost) and sends them back to their station.
+        /// </summary>
+        public static IEnumerable<Wait> LeavesTheHatch(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            Hull shaft = Hull.HullList.First(h => h.ID == 4536);
+            Character c = Janitor(g);
+            int station = (int)ModType("WorkstationHelper").GetMethod("GetWorkstationId", Any)!.Invoke(null, new object[] { Station(g) })!;
+            int frozen = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                Assign(c, 0);
+                yield return g.Pause(1);
+                c.SelectedSecondaryItem = null;
+                c.TeleportTo(shaft.WorldPosition + new Vector2(10, 36));
+                Assign(c, station);
+                Vector2 from = c.WorldPosition;
+                var watch = new StuckWatch(g, c);
+                double start = g.Time;
+                double nextLook = 0;
+                int looks = 0;
+                yield return g.UpTo(40, () =>
+                {
+                    watch.Sample();
+                    if (g.Time >= nextLook && looks++ < 12)
+                    {
+                        nextLook = g.Time + 0.5;
+                        var ai = (HumanAIController)c.AIController;
+                        var path = (ai.SteeringManager as IndoorsSteeringManager)?.CurrentPath;
+                        var chain = new List<string>();
+                        for (AIObjective? o = ai.ObjectiveManager.CurrentObjective; o != null; o = o.CurrentSubObjective) { chain.Add(o.GetType().Name.Replace("AIObjective", "")); }
+                        string Ladder(WayPoint? n) => n?.Ladders is Ladder l ? $" ladder {l.Item.ID} {(c.CanInteractWith(l.Item) ? "in reach" : "out of reach")}" : "";
+                        g.Note($"look: at {c.WorldPosition - shaft.WorldPosition}, moving {c.AnimController.TargetMovement}, climbing {(c.IsClimbing ? c.SelectedSecondaryItem?.ID.ToString() : "no")}, {string.Join("/", chain)}; path {path?.Nodes.Count} at {path?.CurrentIndex} unreachable {path?.Unreachable}: " +
+                            $"now {(path?.CurrentNode?.WorldPosition - c.WorldPosition)}{Ladder(path?.CurrentNode)}, next {(path?.NextNode?.WorldPosition - c.WorldPosition)}{Ladder(path?.NextNode)}");
+                    }
+                    return Duties(c) != null;
+                });
+                g.Note($"try {i + 1}: {(Duties(c) != null ? $"back on duty after {g.Time - start:0} s" : $"still off duty after 40 s, {Vector2.Distance(from, c.WorldPosition) / 100:0.0} m from the hatch, longest standstill {watch.Longest:0} s")}");
+                if (Duties(c) == null) { frozen++; }
+            }
+            g.Check(frozen == 0, $"gets back to the station from the hatch (frozen {frozen} of 3 times)");
+        }
+
+        /// <summary>The vents in the bits of shaft between two hatches: no waypoints in there, so they're cleared from the next room. With the welder, whose reach is the shortest.</summary>
+        public static IEnumerable<Wait> ClearsShaftVents(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            RemoveAll(g, "pesticidecan");
+            foreach (var vent in Vents(g).Where(v => WayPoint.WayPointList.All(w => w.CurrentHull != v.Item.CurrentHull)).ToList())
+            {
+                Set(vent, "IsInfested", true);
+                Set(vent, "InfestationProgress", 0.5f);
+                yield return g.Until(() => !IsInfested(vent), 200, $"vent {vent.Item.ID} in {vent.Item.CurrentHull?.DisplayName} is clear");
+            }
+        }
+
+        /// <summary>The station's order got dropped (the game does that when it finds no way there): the station gives it again.</summary>
+        public static IEnumerable<Wait> GetsDroppedOrderBack(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            Character c = Janitor(g);
+            foreach (Order order in ((HumanAIController)c.AIController).ObjectiveManager.CurrentOrders.ToList()) { if (order.Objective != null) { order.Objective.Abandon = true; } }
+            yield return g.Until(() => Duties(c) == null, 5, "the order is gone");
+            yield return g.Until(() => Duties(c) != null, 60, "back on duty by themselves");
+            g.Check(!((HumanAIController)c.AIController).ObjectiveManager.Objectives.Any(o => o is AIObjectiveGetItem or AIObjectiveCleanupItem),
+                "not sent off to change clothes or put their things away");
+            yield return g.Pause(15);
+            //the other way to lose it: dismissed
+            foreach (Order order in ((HumanAIController)c.AIController).ObjectiveManager.CurrentOrders.ToList()) { c.SetOrder(order.GetDismissal(), false, false, true); }
+            yield return g.Until(() => ((HumanAIController)c.AIController).ObjectiveManager.CurrentOrders.All(o => o.IsDismissal), 5, "dismissed");
+            yield return g.Until(() => Duties(c) != null, 60, "back on duty again");
+            yield return g.Pause(15);
+            g.Check(Duties(c) != null && ((HumanAIController)c.AIController).ObjectiveManager.GetObjective<AIObjectiveIdle>() != null, "still on duty 15 s later");
+        }
+
+        private static string DescribeVent(ItemComponent vent)
+        {
+            var progress = vent.SerializableProperties["infestationprogress".ToIdentifier()].GetValue(vent);
+            var near = Character.CharacterList.Where(c => c.IsHuman && Duties(c) != null).Select(c =>
+            {
+                var tool = c.HeldItems.FirstOrDefault();
+                AIObjective? job = Duties(c)!.CurrentSubObjective?.CurrentSubObjective;
+                return $"{c.Name} {Vector2.Distance(c.AnimController.AimSourceWorldPos, vent.Item.WorldPosition) / 100:0.0} m away in {c.CurrentHull?.DisplayName}, sees it: {c.CanSeeTarget(vent.Item)}, holds {tool?.Name} ({tool?.Condition:0}%), " +
+                    $"reach {(tool?.GetComponent<RepairTool>() is RepairTool t ? t.CalculateReach(c) / 100 : 0):0.0} m, doing {job?.GetType().Name}/{job?.CurrentSubObjective?.GetType().Name}";
+            });
+            return $"infestation {progress}, at {vent.Item.WorldPosition - (vent.Item.CurrentHull?.WorldPosition ?? Vector2.Zero)} from the middle of a {vent.Item.CurrentHull?.Rect.Width}x{vent.Item.CurrentHull?.Rect.Height} room; {string.Join("; ", near)}";
+        }
+
+        /// <summary>
+        /// One dead crawler at the far end of the outpost. Claims last 10 s and aren't renewed while walking, so several janitors kept taking
+        /// the job from each other and turning back (2026-12-23). The control has one janitor; the other keeps the claims fresh from outside.
+        /// </summary>
+        public static IEnumerable<Wait> ThreeJanitorsFarBody(Game g) => FarBody(g, three: true);
+        public static IEnumerable<Wait> OneJanitorFarBody(Game g) => FarBody(g, three: false);
+
+        private static IEnumerable<Wait> FarBody(Game g, bool three)
+        {
+            foreach (Wait w in three ? StartTeam(g) : StartDuty(g)) { yield return w; }
+            g.TraceCommand = null;
+            RemoveLooseItems(g);
+            if (!three) { team = new List<Character> { Janitor(g) }; }
+            Hull room = Rooms(g).OrderByDescending(h => team.Min(c => Vector2.Distance(h.WorldPosition, c.WorldPosition))).First(h => h.DisplayName.Value == "Farms");
+            Character corpse = Character.Create("crawler", Floor(room), "corpse");
+            corpse.Kill(CauseOfDeathType.Unknown, null);
+            g.Note($"a dead crawler in {room.DisplayName}, {team.Min(c => Vector2.Distance(room.WorldPosition, c.WorldPosition)) / 100:0} m from the nearest janitor");
+            var claims = (Dictionary<object, (Character Owner, double Time)>)ModType("JanitorClaims").GetField("claims", Any)!.GetValue(null)!;
+            Character? owner = null;
+            int takeovers = 0;
+            double start = g.Time, grabbed = -1;
+            yield return g.UpTo(400, () =>
+            {
+                if (claims.TryGetValue(corpse, out var claim))
+                {
+                    if (owner != null && claim.Owner != owner)
+                    {
+                        if (++takeovers <= 6) { g.Note($"{claim.Owner.Name} takes the job from {owner.Name}, who was {Vector2.Distance(owner.WorldPosition, corpse.WorldPosition) / 100:0} m from the body"); }
+                    }
+                    owner = claim.Owner;
+                }
+                if (grabbed < 0 && corpse.SelectedBy != null) { grabbed = g.Time - start; }
+                return corpse.Removed;
+            });
+            g.Note($"{takeovers} takeover(s); body first picked up after {grabbed:0} s; {(corpse.Removed ? $"gone after {g.Time - start:0} s" : "STILL THERE after 400 s")}");
+            g.Check(corpse.Removed, "the body is gone");
+        }
+
+        /// <summary>Notes the last seconds before a body leaves the outpost, and how a haul that takes long is going.</summary>
+        private sealed class BodyWatch
+        {
+            private readonly Game g;
+            private readonly Character corpse;
+            private readonly string name;
+            private readonly double start;
+            private readonly Queue<string> recent = new Queue<string>();
+            private Character? holder;
+            private double nextLook, nextSlow;
+            public bool Left { get; private set; }
+            public BodyWatch(Game g, Character corpse, string name) { this.g = g; this.corpse = corpse; this.name = name; start = g.Time; nextSlow = start + 140; }
+
+            public void Sample()
+            {
+                if (corpse.Removed || Left) { return; }
+                bool changed = corpse.SelectedBy != holder;
+                bool slow = g.Time > nextSlow && g.Time < start + 300;
+                if (g.Time >= nextLook || changed || slow || corpse.Submarine != g.Outpost)
+                {
+                    nextLook = g.Time + 0.15;
+                    string held = changed ? $" HOLDER {holder?.Name ?? "nobody"} -> {corpse.SelectedBy?.Name ?? "nobody"}" : "";
+                    Character? c = corpse.SelectedBy ?? holder ?? Character.CharacterList.Where(o => Duties(o) != null).MinBy(o => Vector2.DistanceSquared(o.WorldPosition, corpse.WorldPosition));
+                    holder = corpse.SelectedBy;
+                    string by = "";
+                    if (c != null)
+                    {
+                        var path = ((c.AIController as HumanAIController)?.SteeringManager as IndoorsSteeringManager)?.CurrentPath;
+                        by = $"; {c.Name} {c.WorldPosition - corpse.WorldPosition} from it in {c.CurrentHull?.DisplayName}/{c.Submarine?.Info?.Name}, climbing {c.IsClimbing}, moving {c.AnimController.TargetMovement}, {State(c)}, path {path?.CurrentIndex}/{path?.Nodes.Count} to {(path?.CurrentNode?.WorldPosition - c.WorldPosition)} door {path?.CurrentNode?.ConnectedDoor?.IsOpen} next {(path?.NextNode?.WorldPosition - c.WorldPosition)} door {path?.NextNode?.ConnectedDoor?.IsOpen}";
+                    }
+                    string line = $"{name} {g.Time - start:0.0} s: at {corpse.WorldPosition} speed {corpse.AnimController.MainLimb.LinearVelocity} in {corpse.CurrentHull?.DisplayName}/{corpse.Submarine?.Info?.Name}, simple {corpse.AnimController.SimplePhysicsEnabled}{by}{held}";
+                    recent.Enqueue(line);
+                    while (recent.Count > 16) { recent.Dequeue(); }
+                    if (slow) { nextSlow = g.Time + 20; g.Note("SLOW " + line); }
+                }
+                if (corpse.Submarine != g.Outpost)
+                {
+                    Left = true;
+                    foreach (string line in recent) { g.Note("LEFT " + line); }
+                }
+            }
+        }
+
+        /// <summary>A janitor who was kept from a cabinet job while another took it over leaves it to them.</summary>
+        public static IEnumerable<Wait> LeavesATakenOverCabinet(Game g)
+        {
+            foreach (Wait w in StartTeam(g)) { yield return w; }
+            Character? sorter = null;
+            yield return g.Until(() => (sorter = team.FirstOrDefault(c => State(c).StartsWith("sorting out"))) != null, 120, "someone sorts a cabinet");
+            var cabinet = (Item)Target(sorter!)!;
+            Character other = team.First(c => c != sorter);
+            var claims = (Dictionary<object, (Character Owner, double Time)>)ModType("JanitorClaims").GetField("claims", Any)!.GetValue(null)!;
+            claims[cabinet] = (other, Timing.TotalTime);
+            yield return g.Pause(0.5);
+            g.Check(Target(sorter!) != cabinet, $"{sorter!.Name} lets go of it ({State(sorter)})");
+            g.Check(claims.TryGetValue(cabinet, out var claim) && claim.Owner == other, "it's still the other janitor's");
+        }
+
+        /// <summary>What a janitor makes of a body: the things the duty looks at.</summary>
+        private static string WhyNot(Character c, Character corpse)
+        {
+            Hull? room = corpse.CurrentHull;
+            var ai = (HumanAIController)c.AIController;
+            object? duties = Duties(c);
+            string ignored = duties == null ? "no duties" : string.Join(", ", ((AIObjective)duties).GetSubObjectivesRecursive().Select(o => o.GetType().Name).Distinct().Take(6));
+            bool trap = room != null && (bool)ModType("RoomExits").GetMethod("IsTrap")!.Invoke(null, new object[] { room, c })!;
+            return $"body in {room?.DisplayName.Value ?? "no room"} of {corpse.Submarine?.Info?.Name} (water {room?.WaterPercentage:0}%, oxygen {room?.OxygenPercentage:0}%, held by {corpse.SelectedBy?.Name ?? "nobody"}); {c.Name} in {c.CurrentHull?.DisplayName}, {Vector2.Distance(c.WorldPosition, corpse.WorldPosition) / 100:0} m away: " +
+                $"{State(c)}; trap {trap}, unsafe {ai.UnsafeHulls.Contains(room)}, unreachable {ai.UnreachableHulls.Contains(room)}, claims {(Target(c) == corpse ? "on it" : "not on it")}; {ignored}";
+        }
+
+        /// <summary>What 3 manned stations make in 2 shifts, and after one of the janitors is taken off.</summary>
+        public static IEnumerable<Wait> ThreeJanitorsProduction(Game g)
+        {
+            foreach (Wait w in StartTeam(g)) { yield return w; }
+            g.TraceCommand = null;
+            SetFindScrap(true);
+            RemoveAll(g, "pesticidecan");
+            yield return g.Pause(3);
+            double Goods(string id) => ItemAmounts(OutpostData()).Where(r => r.Resource == "workstation_goods").Select(r => (double)r.Amounts.GetValueOrDefault(id.ToIdentifier())).Sum();
+            int before = CountInOutpost(g, "scrap");
+            yield return g.NextRound(2);
+            yield return g.Pause(3);
+            NoteScrap(g, "3 stations, 2 shifts");
+            g.Check(CountInOutpost(g, "scrap") == before + 3, $"3 more scrap ({before} -> {CountInOutpost(g, "scrap")})");
+            g.Note($"pesticide cans: {CountInOutpost(g, "pesticidecan")} in the outpost, DLC count {Goods("pesticidecan"):0.00}");
+            g.Check(Goods("pesticidecan") is >= 1.2 and <= 3.01, "3 stations x 2 shifts x 0.2-0.5 = 1.2 to 3 cans");
+
+            janitor = null;
+            var assigned = FindTeam(g);
+            g.Check(assigned.Count == 3, $"still 3 assigned ({assigned.Count})");
+            Assign(assigned[2], 0);
+            yield return g.Pause(3);
+            before = CountInOutpost(g, "scrap");
+            yield return g.NextRound(2);
+            yield return g.Pause(3);
+            NoteScrap(g, "2 of 3 stations manned, 2 shifts");
+            g.Check(CountInOutpost(g, "scrap") == before + 2, $"2 more scrap ({before} -> {CountInOutpost(g, "scrap")})");
+        }
+
+        private static List<Character> team = new();
+
+        /// <summary>Two more stations in nearby rooms, each with a dweller who had no workstation, and all 3 on duty.</summary>
+        private static IEnumerable<Wait> StartTeam(Game g)
+        {
+            foreach (Wait w in StartDuty(g)) { yield return w; }
+            RemoveLooseItems(g);
+            Item first = Station(g);
+            float height = first.WorldPosition.Y - (first.CurrentHull.WorldRect.Y - first.CurrentHull.WorldRect.Height);
+            var added = new List<Item>();
+            foreach (Hull room in Rooms(g).Where(h => h != first.CurrentHull).OrderBy(h => Vector2.Distance(h.WorldPosition, first.WorldPosition)).Take(2))
+            {
+                Entity.Spawner.AddItemToSpawnQueue(ItemPrefab.Prefabs["janitorstation"], new Vector2(room.WorldPosition.X, room.WorldRect.Y - room.WorldRect.Height + height) - g.Outpost.Position, g.Outpost, onSpawned: added.Add);
+            }
+            yield return g.Until(() => added.Count == 2 && added.All(s => s.OwnInventory.AllItems.Count() == 5), 10, "2 more stations, stocked");
+            g.Check(added.All(s => s.CurrentHull != null), $"they stand in {string.Join(" and ", added.Select(s => s.CurrentHull?.DisplayName.Value ?? "no room"))}");
+            object manager = OutpostData().GetType().GetField("DwellerManager", Any)!.GetValue(OutpostData())!;
+            var dwellers = ((IEnumerable<Character>)manager.GetType().GetProperty("SpawnedCharacters", Any)!.GetValue(manager)!).Where(c => c is { Removed: false, IsDead: false } && c != Janitor(g)).ToList();
+            object? Info(Character c) => manager.GetType().GetMethod("FindDwellerInfo", Any, null, new[] { typeof(Character) }, null)!.Invoke(manager, new object[] { c });
+            object? Get(object info, string name) => info.GetType().GetProperty(name, Any)?.GetValue(info) ?? info.GetType().GetField(name, Any)?.GetValue(info);
+            string Current(Character c) => Item.ItemList.FirstOrDefault(i => i.Components.Any(w => w.GetType().Name == "WorkstationComponent") &&
+                ((IEnumerable<Character>)ModType("WorkstationHelper").GetMethod("GetAssignedCharacters", Any)!.Invoke(null, new object[] { i })!).Contains(c))?.Name ?? "no workstation";
+            g.Note("other dwellers: " + string.Join(", ", dwellers.Select(c => $"{c.Name} ({c.Info.Job?.Prefab.Identifier}, {Current(c)}, " +
+                (Info(c) is object info ? $"station {Get(info, "AssignedWorkstationId")}, unavailable {Get(info, "IsUnavailableForWork")}" : "no dweller info") + ")")));
+            //those without a job first; everyone may have one, then they're moved like a player would
+            var free = dwellers.Where(c => Info(c) is object info && Get(info, "IsUnavailableForWork") is false && c.Info.Job?.Prefab.Identifier.Value.StartsWith("dweller_") != true).OrderBy(c => Current(c) == "no workstation" ? 0 : 1).ToList();
+            g.Check(free.Count >= 2, $"2 dwellers can be assigned ({free.Count})");
+            for (int i = 0; i < 2; i++)
+            {
+                int id = (int)ModType("WorkstationHelper").GetMethod("GetWorkstationId", Any)!.Invoke(null, new object[] { added[i] })!;
+                g.Note($"station {id} in {added[i].CurrentHull?.DisplayName}: {free[i].Name}");
+                Assign(free[i], id);
+            }
+            yield return g.Until(() => FindTeam(g).Count == 3 && FindTeam(g).All(c => Duties(c) != null), OnDutyTime, "all 3 are on duty");
+            team = FindTeam(g);
+            foreach (Character c in team) { c.CharacterHealth.RemoveAllAfflictions(); }
+        }
+
+        private static void Assign(Character character, int station)
+        {
+            object manager = OutpostData().GetType().GetField("DwellerManager", Any)!.GetValue(OutpostData())!;
+            manager.GetType().GetMethod("AssignCharacterToWorkstation", Any)!.Invoke(manager, new object?[] { character, station, true, null });
+        }
+
+        private static List<Character> FindTeam(Game g) => Item.ItemList.Where(i => i.Submarine == g.Outpost && i.Prefab.Identifier == "janitorstation" && !i.Removed).OrderBy(i => i.ID)
+            .SelectMany(s => (IEnumerable<Character>)ModType("WorkstationHelper").GetMethod("GetAssignedCharacters", Any)!.Invoke(null, new object[] { s })!)
+            .Where(c => c is { Removed: false }).ToList();
+
+        /// <summary>The janitor's duties objective while they're on duty.</summary>
+        private static AIObjective? Duties(Character c) => ModType("JanitorObjectiveFactory").GetMethod("TryGetActiveJanitorObjective", Any)!.Invoke(null, new object[] { c }) as AIObjective;
+        private static string State(Character c) => Duties(c) is AIObjective duties
+            ? (string)duties.GetType().GetMethod("DescribeState", Any)!.Invoke(duties, null)!
+            : $"NOT ON DUTY ({(c.AIController as HumanAIController)?.ObjectiveManager.CurrentObjective?.GetType().Name})";
+
+        /// <summary>The room, pest, vent, body or item a janitor is dealing with right now (null: none, or something else came up).</summary>
+        private static object? Target(Character c)
+        {
+            if (Duties(c) is not AIObjective duties || duties.GetType().GetProperty("IsWorking", Any)!.GetValue(duties) is not true) { return null; }
+            AIObjective? duty = duties.CurrentSubObjective;
+            foreach (object? from in new object?[] { duty?.CurrentSubObjective, duty })
+            {
+                if (from == null) { continue; }
+                foreach (string name in new[] { "hull", "pest", "corpse", "ventItem", "source", "item" })
+                {
+                    if (from.GetType().GetField(name, Any)?.GetValue(from) is Entity target) { return target; }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Notes everything about how a janitor is moving once they haven't budged for a while though they have somewhere to go.</summary>
+        private sealed class StuckWatch
+        {
+            private readonly Game g;
+            private readonly Character c;
+            private Vector2 at;
+            private double since;
+            private bool noted;
+            public StuckWatch(Game g, Character c) { this.g = g; this.c = c; at = c.WorldPosition; since = g.Time; }
+            public double Longest { get; private set; }
+            public string Where { get; private set; } = "";
+
+            public void Sample()
+            {
+                bool walking = false;
+                for (AIObjective? o = (c.AIController as HumanAIController)?.ObjectiveManager.CurrentObjective; o != null; o = o.CurrentSubObjective) { walking |= o is AIObjectiveGoTo; }
+                if (!walking || Vector2.Distance(at, c.WorldPosition) > 60) { at = c.WorldPosition; since = g.Time; noted = false; return; }
+                if (g.Time - since > Longest) { Longest = g.Time - since; Where = $"{c.CurrentHull?.DisplayName}#{c.CurrentHull?.ID}"; }
+                if (g.Time - since < 30 || noted) { return; }
+                noted = true;
+                var path = ((c.AIController as HumanAIController)?.SteeringManager as IndoorsSteeringManager)?.CurrentPath;
+                string Node(WayPoint? n) => n == null ? "none" : $"#{n.ID} at {n.WorldPosition - c.WorldPosition} ladder {n.Ladders?.Item.ID} door {n.ConnectedDoor?.Item.ID} open {n.ConnectedDoor?.IsOpen} stuck {n.ConnectedDoor?.IsStuck} in {n.CurrentHull?.DisplayName}#{n.CurrentHull?.ID}";
+                g.Note($"STUCK {c.Name} for 30 s in {c.CurrentHull?.DisplayName}#{c.CurrentHull?.ID} ({c.WorldPosition - (c.CurrentHull?.WorldPosition ?? Vector2.Zero)} from its middle, {c.CurrentHull?.Rect.Width}x{c.CurrentHull?.Rect.Height}): climbing {c.IsClimbing} on {c.SelectedSecondaryItem?.Name}#{c.SelectedSecondaryItem?.ID}, holds {string.Join("+", c.HeldItems.Select(i => i.Name))}, " +
+                    $"dragging {c.SelectedCharacter?.Name}, simple physics {c.AnimController.SimplePhysicsEnabled}, on ground {c.AnimController.OnGround}, speed {c.AnimController.Collider.LinearVelocity}, target movement {c.AnimController.TargetMovement}, steering {c.AIController.Steering}; " +
+                    $"path: {path?.Nodes.Count} nodes, unreachable {path?.Unreachable}, finished {path?.Finished}, now {Node(path?.CurrentNode)}, next {Node(path?.NextNode)}; near: " +
+                    string.Join(", ", Character.CharacterList.Where(o => o != c && Vector2.Distance(o.WorldPosition, c.WorldPosition) < 200).Select(o => $"{o.Name}{(o.IsDead ? " (dead)" : "")} {o.WorldPosition - c.WorldPosition}")));
+            }
+        }
+
+        /// <summary>Who did what, sampled during every update.</summary>
+        private sealed class TeamLog
+        {
+            private readonly Game g;
+            private readonly List<Character> team;
+            private readonly Dictionary<Character, Dictionary<string, double>> time = new();
+            private readonly Dictionary<Character, HashSet<object>> targets = new();
+            private readonly Dictionary<(Character, Character), double> togetherSince = new();
+            private double last, total;
+            private readonly List<StuckWatch> watches = new();
+            public double LongestTogether { get; private set; }
+            public string TogetherOn { get; private set; } = "never";
+
+            public TeamLog(Game g, List<Character> team)
+            {
+                this.g = g; this.team = team; last = g.Time;
+                foreach (Character c in team) { time[c] = new(); targets[c] = new(); watches.Add(new StuckWatch(g, c)); }
+            }
+
+            public void Sample()
+            {
+                double step = g.Time - last;
+                last = g.Time;
+                total += step;
+                foreach (StuckWatch watch in watches) { watch.Sample(); }
+                foreach (Character c in team)
+                {
+                    string duty = Duties(c) is AIObjective d ? (string)d.GetType().GetProperty("CurrentDutyName", Any)!.GetValue(d)! : "off duty";
+                    time[c][duty] = time[c].GetValueOrDefault(duty) + step;
+                    if (Target(c) is object target) { targets[c].Add(target); }
+                }
+                for (int a = 0; a < team.Count; a++)
+                {
+                    for (int b = a + 1; b < team.Count; b++)
+                    {
+                        var pair = (team[a], team[b]);
+                        if (Target(team[a]) is not object target || target != Target(team[b])) { togetherSince.Remove(pair); continue; }
+                        if (!togetherSince.TryGetValue(pair, out double since)) { togetherSince[pair] = since = g.Time; }
+                        if (g.Time - since <= LongestTogether) { continue; }
+                        LongestTogether = g.Time - since;
+                        TogetherOn = $"{target} by {team[a].Name} and {team[b].Name}";
+                    }
+                }
+            }
+
+            public int Targets(Character c) => targets[c].Count;
+            public double Share(Character c) => 1.0 - (time[c].GetValueOrDefault("off duty") + time[c].GetValueOrDefault("interrupted")) / total;
+            public void Report()
+            {
+                foreach (Character c in team) { g.Note($"{c.Name}: {targets[c].Count} targets; {string.Join(", ", time[c].OrderByDescending(t => t.Value).Select(t => $"{t.Key} {t.Value / total:P0}"))}"); }
+            }
+        }
+
+        private sealed class Job { public string What = ""; public double AddedAt, DoneAt = -1; public Func<bool> IsDone = () => true; public Func<string> State = () => ""; }
+
+        /// <summary>The next piece of work, of a different kind and in a different room each time.</summary>
+        private static Job AddJob(Game g, int number)
+        {
+            var rooms = Rooms(g).Where(h => h.SupportsPaintedColors && h.BackgroundSections.Count > 0).OrderBy(h => h.ID).ToList();
+            Hull room = rooms[number * 7 % rooms.Count];
+            var job = new Job { AddedAt = g.Time };
+            switch (number % 5)
+            {
+                case 0:
+                    Character pest = Character.Create("scurrywag", Floor(room), $"pest{number}");
+                    job.What = $"scurrywag in {room.DisplayName}";
+                    job.IsDone = () => pest.Removed || pest.IsDead;
+                    break;
+                case 1:
+                    foreach (var section in room.BackgroundSections) { room.IncreaseSectionColorOrStrength(section, section.DirtColor, 0.3f, requiresUpdate: false, isCleaning: false); }
+                    job.What = $"dirty walls in {room.DisplayName} ({room.BackgroundSections.Count} sections)";
+                    job.IsDone = () => room.AverageDirtiness < 0.03f;
+                    break;
+                case 2:
+                    var vents = Vents(g).Where(v => !IsInfested(v)).ToList();
+                    var vent = vents[number % vents.Count];
+                    Set(vent, "IsInfested", true);
+                    Set(vent, "InfestationProgress", 0.5f);
+                    job.What = $"infested vent {vent.Item.ID} in {vent.Item.CurrentHull?.DisplayName}";
+                    job.State = () => DescribeVent(vent);
+                    job.IsDone = () => !IsInfested(vent);
+                    break;
+                case 3:
+                    var dropped = new List<Item>();
+                    foreach (string id in new[] { "steel", "wrench", "plastic" }) { Spawn(id, Floor(room), dropped); }
+                    job.What = $"3 loose items in {room.DisplayName}";
+                    job.State = () => string.Join(", ", dropped.Select(i => $"{i.Name}: {(i.Removed ? "removed" : i.GetRootInventoryOwner() is Character c ? $"carried by {c.Name}" : i.RootContainer?.Name ?? $"loose in {i.CurrentHull?.DisplayName}")}"));
+                    job.IsDone = () => dropped.Count == 3 && dropped.All(i => i.Removed || i.GetRootInventoryOwner() is Item owner && owner != i);
+                    break;
+                default:
+                    Character corpse = Character.Create("crawler", Floor(room), $"corpse{number}");
+                    corpse.Kill(CauseOfDeathType.Unknown, null);
+                    job.What = $"dead crawler in {room.DisplayName}";
+                    job.IsDone = () => corpse.Removed || (corpse.Submarine != null && corpse.Submarine != g.Outpost) /*fell into the docked sub: left as it is, see CLAUDE.md*/;
+                    job.State = () => $"in {corpse.CurrentHull?.DisplayName}, dragged by {corpse.SelectedBy?.Name ?? "nobody"}";
+                    break;
+            }
+            return job;
+        }
+
         // ---------- the station's locker ----------
 
         public static IEnumerable<Wait> LockerSlots(Game g)

@@ -165,6 +165,15 @@ namespace OutpostJanitor
                 return;
             }
 
+            //the cabinet is this janitor's until its misplaced items are in the crate (also while walking there, when Act doesn't run)
+            if (source != null && stage is (Stage.GoToSource or Stage.Rummage or Stage.WaitForCrate) &&
+                !JanitorClaims.Claim(source, character) && stage != Stage.WaitForCrate)
+            {
+                //they were kept from it for a while (hiding from pests, say) and another janitor took over
+                EndJob("another janitor took over");
+                return;
+            }
+
             jobTime += deltaTime;
             if (jobTime > MaxJobTime)
             {
@@ -192,7 +201,6 @@ namespace OutpostJanitor
             {
                 case Stage.GoToSource:
                     if (source == null) { EndJob(); return; }
-                    JanitorClaims.Claim(source, character);
                     if (GoTo(Outermost(source))) { stage = Stage.Rummage; stageTimer = 0.0f; }
                     break;
                 case Stage.Rummage:

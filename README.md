@@ -159,6 +159,8 @@ The server project references `DedicatedServer.dll`, which is in the game folder
 
 ## Changes
 
+**1.7.3:** Three janitor fixes. With several janitors, they no longer take each other's jobs on the way there (a body far away could stay for good, as each one turned back when the next set off), and no two go for the same loose item. A janitor no longer stands on a ladder hatch for the rest of the round: they find another way, open the hatches if they're shut in between two of them, and get their station's order back within seconds if the game dropped it. Vents behind a wall and in ladder shafts now get cleared, and the welding tool works on vents right in front of the janitor.
+
 **1.7.2:** The Janitor's Station's locker has its own slots for a sprayer, ethanol and a pesticide can in the top row, with icons; the bottom row takes any of the supplies. Lockers in existing saves are rearranged to fit when they load. New setting **Janitors find scrap** (off by default): a manned station finds 0.5 scrap per work shift, until the outpost has two full stacks. Fixes the pesticide cans in a new outpost disappearing the first time you came back to it: Home & Harbor didn't count them until the station had made one.
 
 **1.7.1:** Fixes the janitor locking themselves in containment chambers (and running out of air there): they now stay out of rooms whose only door switch is on the outside, so dirt, bodies and loose items in there are left alone.

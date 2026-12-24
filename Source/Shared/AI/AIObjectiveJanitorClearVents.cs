@@ -92,8 +92,14 @@ namespace OutpostJanitor
         /// <summary>If the infestation doesn't shrink after this many seconds of firing, the tool's ray is probably missing the vent.</summary>
         private const float NoProgressFallbackTime = 3.0f;
         /// <summary>If the vent still isn't clear after this long with the fallback on, the infestation is removed outright.</summary>
+        /// <summary>A vent that's hit properly is clear well within this.</summary>
+        private const float MaxFiringTime = 15.0f;
         private const float FallbackClearTime = 10.0f;
         private const float FallbackFireDamage = 10.0f;
+        /// <summary>From how far a vent in a room without waypoints is cleared (the rooms around it are just beyond a welder's reach).</summary>
+        private const float ReachIntoShaft = 350.0f;
+        /// <summary>How long a welder may try to get pointed at the vent before it's used anyway.</summary>
+        private const float MaxAimTime = 2.0f;
 
         private readonly AIObjectiveJanitor janitor;
         private readonly Item ventItem;
@@ -103,7 +109,7 @@ namespace OutpostJanitor
         private AIObjectiveContainItem? refuelObjective;
         private AIObjectiveGoTo? goToObjective;
 
-        private float timeSpent, noProgressTime, fallbackTime, sinTime, doorwayTime;
+        private float timeSpent, noProgressTime, fallbackTime, sinTime, doorwayTime, aimTime, firingTime;
         private float lastProgress = float.MaxValue;
         /// <summary>
         /// Once the spray has been missing, the fallback stays on until the vent is clear. (It used to switch off as soon as the
@@ -147,7 +153,8 @@ namespace OutpostJanitor
         private void DoAct(float deltaTime)
         {
             if (vent == null) { Abandon = true; return; }
-            JanitorClaims.Claim(ventItem, character);
+            //another janitor got to it first: wait for the duty to drop this job at its next look around
+            if (!JanitorClaims.Claim(ventItem, character)) { SteeringManager.Reset(); return; }
 
             if (ventItem.CurrentHull != null && AIObjectiveJanitorClearVents.CountPests(character, ventItem.CurrentHull) >= AIObjectiveJanitorClearVents.MaxPestsInRoom)
             {
@@ -206,7 +213,9 @@ namespace OutpostJanitor
             var repairTool = tool.GetComponent<RepairTool>()!;
             float reach = repairTool.CalculateReach(character);
             Vector2 toVent = ventItem.WorldPosition - character.AnimController.AimSourceWorldPos;
-            bool inRange = toVent.LengthSquared() < reach * reach * 0.8f && character.CanSeeTarget(ventItem);
+            //nobody can walk up to a vent in a room without waypoints (a bit of ladder shaft between two hatches): it's done from the next room
+            if (!RoomHasWaypoints) { reach = Math.Max(reach, ReachIntoShaft); }
+            bool inRange = toVent.LengthSquared() < reach * reach * 0.8f && HasClearView();
             if (!inRange)
             {
                 //head for the vent's position rather than the vent item itself: walking to an item only counts as
@@ -216,6 +225,10 @@ namespace OutpostJanitor
                     {
                         UseDistanceRelativeToAimSourcePos = true,
                         CloseEnough = reach * 0.7f,
+                        //near isn't enough: the vent may be on the other side of a wall (the janitor used to stand there, "arriving"
+                        //again and again, until they gave up). Walk on into its room.
+                        requiredCondition = HasClearView,
+                        endNodeFilter = InVentRoomFilter(),
                         DialogueIdentifier = AIObjectiveGoTo.DialogCannotReachTarget,
                         TargetName = ventItem.Name,
                         SpeakIfFails = false
@@ -252,10 +265,15 @@ namespace OutpostJanitor
                 character.SetInput(InputType.Aim, hit: false, held: true);
             }
 
+            //standing right at the vent, a welder may never come to point at it: after a moment of aiming, fire anyway (if the flame
+            //misses, the fallback below does the work, but only while firing)
+            bool aimed = isPesticide || IsFacingTarget(tool);
+            aimTime = aimed ? 0.0f : aimTime + deltaTime;
+
             bool firing = false;
             //a pesticide can keeps spraying (unless it would dose someone with psychosis);
-            //a welder waits until it faces the vent with nobody in the way
-            if (isPesticide ? !PestHelper.WouldDosePeople(tool, character) : (IsFacingTarget(tool) && !WouldHitFriendly(tool)))
+            //a welder waits until it faces the vent (see above) with nobody in the way
+            if (isPesticide ? !PestHelper.WouldDosePeople(tool, character) : ((aimed || aimTime > MaxAimTime) && !WouldHitFriendly(tool)))
             {
                 //holding the trigger makes the game use the tool, which damages whatever the ray hits (the vent)
                 character.SetInput(InputType.Shoot, hit: false, held: true);
@@ -267,7 +285,9 @@ namespace OutpostJanitor
                 float progress = VentHelper.GetProgress(vent);
                 noProgressTime = progress < lastProgress - 0.0001f ? 0.0f : noProgressTime + deltaTime;
                 lastProgress = progress;
-                if (noProgressTime > NoProgressFallbackTime) { fallbackActive = true; }
+                firingTime += deltaTime;
+                //a flame that only grazes the vent now and then makes progress too, but never enough
+                if (noProgressTime > NoProgressFallbackTime || firingTime > MaxFiringTime) { fallbackActive = true; }
                 if (fallbackActive)
                 {
                     VentHelper.ApplyDamage(vent, repairTool.FireDamage > 0.0f ? repairTool.FireDamage : FallbackFireDamage, deltaTime);
@@ -282,7 +302,12 @@ namespace OutpostJanitor
             base.Update(deltaTime);
             //only the job the janitor is on counts down (see AIObjectiveJanitor.IsDoing). Checked out here, as every job waiting its
             //turn is updated every frame too: the safety wrapper's closure is only made in TickTimersSafely, for the one job in progress
-            if (janitor.IsDoing(this)) { TickTimersSafely(deltaTime); }
+            if (janitor.IsDoing(this))
+            {
+                //also while walking there, when Act doesn't run
+                JanitorClaims.Claim(ventItem, character);
+                TickTimersSafely(deltaTime);
+            }
         }
 
         private void TickTimersSafely(float deltaTime) => JanitorSafety.Run(this, () => TickTimers(deltaTime));
@@ -323,6 +348,19 @@ namespace OutpostJanitor
             }
             return 0.0f;
         }
+
+        /// <summary>Can the janitor get at the vent from here: do they see it, or are they at least in its room (if that can be walked into)?</summary>
+        private bool HasClearView() => !RoomHasWaypoints || JanitorUtils.IsInHull(character, ventItem.CurrentHull) || character.CanSeeTarget(ventItem);
+
+        /// <summary>Makes a path end in the vent's own room, not at whichever waypoint is nearest through the wall (null if the room has none).</summary>
+        private Func<PathNode, bool>? InVentRoomFilter()
+        {
+            if (!RoomHasWaypoints || ventItem.CurrentHull is not Hull room) { return null; }
+            return node => node.Waypoint.CurrentHull == room;
+        }
+
+        private bool? roomHasWaypoints;
+        private bool RoomHasWaypoints => roomHasWaypoints ??= WayPoint.WayPointList.Any(w => w.CurrentHull == ventItem.CurrentHull);
 
         private bool IsFacingTarget(Item tool)
         {

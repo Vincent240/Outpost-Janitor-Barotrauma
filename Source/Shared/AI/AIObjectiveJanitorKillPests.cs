@@ -141,7 +141,8 @@ namespace OutpostJanitor
 
         private void DoAct(float deltaTime)
         {
-            JanitorClaims.Claim(pest, character);
+            //another janitor got to it first: wait for the duty to drop this job at its next look around
+            if (!JanitorClaims.Claim(pest, character)) { SteeringManager.Reset(); return; }
             var config = janitor.Config;
 
             //use a can that still has some pesticide in it; an empty one in hand is pushed into the inventory when a full one is equipped
@@ -244,7 +245,12 @@ namespace OutpostJanitor
             base.Update(deltaTime);
             //only the job the janitor is on counts down (see AIObjectiveJanitor.IsDoing). Checked out here, as every job waiting its
             //turn is updated every frame too: the safety wrapper's closure is only made in TickTimersSafely, for the one job in progress
-            if (janitor.IsDoing(this)) { TickTimersSafely(deltaTime); }
+            if (janitor.IsDoing(this))
+            {
+                //also while walking there, when Act doesn't run
+                JanitorClaims.Claim(pest, character);
+                TickTimersSafely(deltaTime);
+            }
         }
 
         private void TickTimersSafely(float deltaTime) => JanitorSafety.Run(this, () => TickTimers(deltaTime));

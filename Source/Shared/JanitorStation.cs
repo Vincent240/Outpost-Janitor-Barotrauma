@@ -413,6 +413,32 @@ namespace OutpostJanitor
                 is IEnumerable<Character> characters ? characters.ToList() : Enumerable.Empty<Character>();
         }
 
+        /// <summary>
+        /// Has the workstation give an assigned character its order again after the game dropped it (it only does so when a dweller is
+        /// assigned). The assignment itself stays as it is, so there's nothing to tell clients.
+        /// </summary>
+        public static void GiveOrderAgain(Item item, Character character)
+        {
+            if (GetWorkstation(item) is not ItemComponent workstation) { return; }
+            MethodInfo? unassign = workstation.GetType().GetMethod("UnassignCharacter", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Character) }, null);
+            MethodInfo? assign = workstation.GetType().GetMethod("AssignCharacter", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Character) }, null);
+            //only ever both: without the second, the dweller would lose the station
+            if (unassign == null || assign == null) { return; }
+            AIObjectiveManager? manager = (character.AIController as HumanAIController)?.ObjectiveManager;
+            List<AIObjective>? before = manager?.Objectives.ToList();
+            try
+            {
+                unassign.Invoke(workstation, new object[] { character });
+            }
+            finally
+            {
+                //unassigning also has them put their work things away and change clothes: they're not leaving the job. Only those: losing
+                //an order can also make the game renew their whole list, and it crashes without the basic ones (idling)
+                if (before != null) { manager?.Objectives.RemoveAll(o => o is AIObjectiveCleanupItem or AIObjectiveGetItem && !before.Contains(o)); }
+                assign.Invoke(workstation, new object[] { character });
+            }
+        }
+
         public static int GetAssignedCount(Item item)
         {
             if (GetWorkstation(item) is not ItemComponent workstation) { return 0; }

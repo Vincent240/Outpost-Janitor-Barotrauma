@@ -79,6 +79,7 @@ dot-folders included), so keep them small.
 - `DeviceCatalog.cs`: read-only check/report of the station's device catalog entry (the DLC adds it from the item's `CatalogItem`).
 - `CleanlinessReport.cs`: `janitorcleanliness`, a read-only copy of the DLC's infestation check (summary of outpost and
   submarine; `outpost`/`submarine` lists dirty rooms).
+- `PathRescue.cs`: gets assigned janitors who are stuck on a ladder hatch going again, and gives a dropped station order again.
 - `JanitorUtils.cs`: helpers: claims, `VentHelper`, `GrimeHelper`, `SprayerHelper`, `PestHelper`, `DisposalHelper`,
   `JanitorSafety`, `JanitorUtils` (authority, doorways, spray path, ...).
 - `RoomExits.cs`: `IsTrap(room, character)`: could the janitor get from that room back to the one they're in, using only door
@@ -144,6 +145,38 @@ game references System.Collections.Immutable/System.Reflection.Metadata 9.0 (new
 
 Added in 1.7.2: `LockerSlots`, `FindsScrap`, `FirstProductionKeepsCans` (`TripAway` calls the DLC's own leave/tick/arrive steps on the loaded
 outpost; it doesn't unload it or go through a save). All 14 tests pass on 1.7.2 (2026-12-22).
+
+Scrap over real rounds (`g.NextRound(shifts)`: end round, shifts pass, save, load that save; 2026-12-23, 1.7.2). Passing:
+`ScrapOverRealRounds`, `NoScrapWhenOff`, `NoScrapWithoutJanitor`, `ScrapStopsAtTwoStacks`. Known and
+left as it is (user, 2026-12-23: "Leave it"; no test for it): on leaving, the DLC (`ItemResource.SetResourceToMatchItems`) sets the count to
+the whole items if that number changed during the round, dropping the fraction. So a round in which the crew takes or adds scrap loses the
+half in progress; with one-shift rounds nothing is made (0 instead of 2 in 4 rounds). The DLC does it for every fractional product, so
+the pesticide cans must have it too (not tested).
+
+Several janitors (2026-12-23, 1.7.2; 3 stations = `maxPerOutpost`; dwellers are moved from other workstations, as nobody is free in the
+test save). `ThreeJanitorsProduction` passes, and in `ThreeJanitorsTwoShifts` (20 game minutes, real round end; about 4.5 real minutes, needs
+`--timeout 420`) the 2 shifts, scrap, same dwellers and back on duty next round are right. Three bugs these tests found, fixed in 1.7.3
+(2026-12-24):
+- *Claims ran out on the way* (2+ janitors): they were made in the jobs' `Act`, which doesn't run while walking, and last 10 s, so another
+  janitor took the job and the first turned back, over and over (`ThreeJanitorsFarBody`: 16-24 takeovers, body still there after 400 s).
+  Jobs now renew their claim in `Update` while `janitor.IsDoing(this)`, `Claim` never takes another janitor's live claim (returns false:
+  the job waits to be dropped; don't Abandon, that puts the target on the ignore list), and loose items have claims too. A cabinet job
+  ends if another janitor took over while they were kept from it (hiding from pests, say; `LeavesATakenOverCabinet`).
+- *Frozen on a hatch* (also one janitor): the game's path following can't leave a waypoint straight above that's out of reach
+  (`LeavesTheHatch`: 12 of 12 before). `PathRescue` skips it after 3 s. Shaft pieces between two hatches have no waypoints: with both
+  hatches shut there's no path at all and the game drops the station's order for good, as the DLC only gives it on assignment. So it
+  also opens the hatches, and after 10 s without any order has the station give it again (`WorkstationHelper.GiveOrderAgain`:
+  unassign + assign, minus the "put things away, change clothes" jobs unassigning adds; remove only those two kinds, as the game renews
+  the whole objective list when the last order goes and crashes without its AIObjectiveIdle, `GetsDroppedOrderBack`). Covers janitors who are off duty.
+- *Vents behind a wall* (also one janitor): the walk counted as done within reach, wall or not. It now needs a clear view or the vent's own
+  room, and paths end in that room. Right at a vent a welder never "faces" it, so it never fired: it fires anyway after 2 s; after 15 s of firing the
+  fallback damage starts even if the flame grazes the vent now and then. Vents in
+  shaft pieces (4540, 4929, 5242) can't be walked up to and are cleared from the next room, up to 3.5 m away, through the wall.
+
+Known and left as it is (user, 2026-12-24: "Leave it"): *bodies can fall into the docked sub.* A janitor hauling a body through the central
+ladder shaft lets go of it when a scurrywag turns up (killing pests outranks hauling); it falls down the shaft, through the docking port
+into the sub, where janitors don't clean. Seen in 4 of 9 `ThreeJanitorsTwoShifts` runs. The tests count such a body as done and
+note its last seconds (`LEFT`). Keeping a body valid while it's in hand did not help (nobody holds it by then).
 
 Passing on 1.7.1 (2026-12-22): on duty + buff + `janitortest`, killing scurrywags, clearing a vent, scrubbing a room, a creature's
 corpse, tidying, two cabinet sorting jobs in a row, To Sorting, `janitoruninstall confirm` (the live round only, not

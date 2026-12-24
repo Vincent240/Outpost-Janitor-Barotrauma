@@ -37,7 +37,7 @@ namespace OutpostJanitor
         }
 
         protected override bool IsValidTarget(Item target)
-            => base.IsValidTarget(target) && !RoomExits.IsTrap(target.CurrentHull, character);
+            => !JanitorClaims.IsClaimedByOther(target, character) && base.IsValidTarget(target) && !RoomExits.IsTrap(target.CurrentHull, character);
 
         public AIObjectiveJanitorCleanupItems(Character character, AIObjectiveManager objectiveManager)
             : base(character, objectiveManager, prioritizedItem: null) { }
@@ -79,10 +79,21 @@ namespace OutpostJanitor
             public JanitorCleanupItem(Item item, Character character, AIObjectiveManager objectiveManager, float priorityModifier)
                 : base(item, character, objectiveManager, priorityModifier) { }
 
-            public override bool KeepDivingGearOn => SourceObjective?.SourceObjective is AIObjectiveJanitor janitor && janitor.IsDoing(this);
+            public override bool KeepDivingGearOn => IsBeingDone;
+
+            private bool IsBeingDone => SourceObjective?.SourceObjective is AIObjectiveJanitor janitor && janitor.IsDoing(this);
+
+            public override void Update(float deltaTime)
+            {
+                base.Update(deltaTime);
+                //so that no other janitor comes for the same item (also while walking there, when Act doesn't run)
+                if (IsBeingDone) { JanitorClaims.Claim(item, character); }
+            }
 
             protected override void Act(float deltaTime)
             {
+                //another janitor got to it first: wait for the duty to drop this job at its next look around
+                if (!JanitorClaims.Claim(item, character)) { SteeringManager.Reset(); return; }
                 if (!SubObjectives.Any() && !leftToGame)
                 {
                     JanitorSafety.Run(this, ChoosePlace);
